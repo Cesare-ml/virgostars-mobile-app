@@ -32,6 +32,7 @@ import {fixedStars} from './native/fixed-stars';
 import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
 import {fixedStarChartContact,visibleDodecatemoriaLongitudes,visibleNatalLongitudes,type StarChartContact} from './astro/fixed-star-contacts';
+import {chartLots} from './astro/chart-lots';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -431,6 +432,22 @@ export class AppComponent implements OnInit, OnDestroy {
     if(result?.kind!=='ready') return [];
     const data=buildTemaRenderData(result.chart,this.chartUtc());
     return data ? dodecatemoriaRows(data,this.effectiveHouse()) : [];
+  });
+  readonly showChartLots=signal(false);
+  readonly arabicPartsGroup=signal('essentials');
+  readonly arabicHouseGroups=Array.from({length:12},(_,index)=>index+1);
+  setArabicPartsGroup(value:string):void {
+    if(value==='essentials' || /^(?:[1-9]|1[0-2])$/.test(value)) this.arabicPartsGroup.set(value);
+  }
+  readonly chartLotsResult=computed(()=>{
+    const result=this.chartResult();
+    if(!this.showChartLots() || this.chartDataOutdated() || result?.kind!=='ready') return null;
+    return chartLots(buildTemaRenderData(result.chart,this.chartUtc()),this.selectedHouse(),true);
+  });
+  readonly arabicPartsRows=computed(()=>{
+    const parts=this.chartLotsResult()?.parts,group=this.arabicPartsGroup();
+    if(!parts) return [];
+    return group==='essentials' ? parts.essentials : parts.houses[Number(group)-1] ?? [];
   });
   readonly calculating = signal(false);
   readonly overlayBusy = signal(false);
