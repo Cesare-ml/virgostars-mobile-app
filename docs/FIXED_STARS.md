@@ -4,8 +4,8 @@ The Tools panel accepts a user-supplied Desktop-compatible JSON catalogue with
 schema `virgostars-desktop-stars/1`, then calculates a searchable list for the
 current chart with the default VirgoStars-Ephemeris provider and a separately
 supplied DE441 kernel. No star catalogue or ephemeris is bundled or downloaded.
-The optional Swiss provider does not implement this command. Stellar contacts
-and interpretations are not implemented by this list.
+The optional Swiss provider does not implement this command. Stellar
+interpretations are not implemented by this list.
 
 The native importer bounds the catalogue to 8 MiB and 2,048 records and
 validates it before replacing the installed copy. A failed import preserves the
@@ -54,9 +54,21 @@ markers to reduce overlaps while retaining the calculated longitude. Markers
 are suspended in transit, synastry and latitude views and reappear when the
 natal wheel returns. A new chart, ephemeris update or successful catalogue
 replacement removes the old positions until recalculation. No hover labels,
-planetary/axis contacts or interpretations are implied. Synthetic browser
+interpretations or comparison-chart stellar contacts are implied. Synthetic browser
 screenshots were checked; real-device rendering and numerical accuracy remain
 unverified.
+
+The expanded natal list can show conjunctions to visible natal points and
+AS/DS/MC/IC contacts, using the explicitly named Studio compatibility profile
+from the shared functions library. Longitude and axis orbs are independent,
+default to 1°, accept 0–15° and are session-only; zero disables that kind of
+contact. The contact-only filter also applies to wheel markers. Stars with
+missing horizon coordinates report contacts unavailable and are excluded by
+that filter. The method uses strict orb boundaries and the native azimuth is
+converted from south-through-west to north-through-east. Axis labels reproduce
+Studio's legacy azimuth convention and can be misleading for circumpolar stars;
+they are not an independent astronomical validation. Markers remain at their
+physical stellar longitude. Dodecatemoria contacts are not yet included.
 After replacing DE441, USNO or Chiron data, an open chart is marked as old and
 must be recalculated before calculating stars. Replacing just the star
 catalogue invalidates its list without marking the underlying chart old.
@@ -66,3 +78,9 @@ local real-DE441 calculation of one fictional star with two observer locations.
 They do not certify astronomical accuracy, catalogue rights, iOS on-device
 behavior or Android hardware behavior. See the provider and data limitations in
 [EPHEMERIS_INTEGRATION.md](EPHEMERIS_INTEGRATION.md).
+
+On 28 November 2026, local synthetic mobile contract tests exercised the
+Studio-profile azimuth conversion, strict boundaries, disabled orbs, visible
+points and missing data. A Chromium fixture also exercised the contact-only
+filter and zero-orb controls. These checks are not physical-device or
+independent astronomical validation.
