@@ -13,6 +13,7 @@ import { ChartSettingsComponent, aspectLabel, aspectSymbol } from './chart-setti
 import {ASPECT_DEFINITIONS, defaultChartSettings, sanitizeChartSettings, type ChartSettings} from './chart-settings';
 import {buildTemaRenderData, dodecatemoriaRows, formatDegreeInSign} from './astro/tema-render-data';
 import {aspectTable} from './astro/aspect-table';
+import {commonHouseSystems,synastryHouseRows} from './astro/synastry-houses';
 import {deviceLocale,type UiTheme} from './ui-preferences';
 import { calculateChart } from './native/chart-calculation';
 import type { ChartCalculationResult, HouseSystemId } from './native/chart-calculation-contract';
@@ -262,6 +263,12 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly formatOrb = formatDegreeInSign;
   readonly formatPosition = formatPosition;
   readonly selectedHouse = signal<HouseSystemId | null>(null);
+  readonly effectiveHouse = computed<HouseSystemId|null>(()=>{
+    const selected=this.selectedHouse(),result=this.chartResult(),comparison=this.overlay();
+    if(result?.kind!=='ready' || this.mode()!=='synastry' || !comparison) return selected;
+    const common=commonHouseSystems(result.chart.houses.map(h=>h.id),comparison.chart.houses.map(h=>h.id));
+    return selected && common.includes(selected) ? selected : common[0] ?? null;
+  });
   readonly preferredHouse = signal<HouseSystemId | null>('placido');
   readonly houseOptions:readonly {id:HouseSystemId;label:string}[]=[{id:'placido',label:'Placido'}, {id:'egizia',label:'Egizia'}, {id:'koch',label:'Koch'}, {id:'regio-montano',label:'Regiomontano'}, {id:'porfirio',label:'Porfirio'}];
   readonly preferencesReady=signal(false);
@@ -276,11 +283,11 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly selectedPlanet = signal<string | null>(null);
   readonly inspectorRows = computed(() => {
     const result = this.chartResult();
-    return result?.kind === 'ready' ? chartInspectorRows(result.chart, this.selectedHouse()) : [];
+    return result?.kind === 'ready' ? chartInspectorRows(result.chart, this.effectiveHouse()) : [];
   });
   readonly inspectorAxes = computed(() => {
     const result = this.chartResult();
-    return result?.kind === 'ready' ? chartInspectorAxes(result.chart, this.selectedHouse()) : [];
+    return result?.kind === 'ready' ? chartInspectorAxes(result.chart, this.effectiveHouse()) : [];
   });
   readonly chartUtc = signal('');
   readonly chartResult = signal<ChartCalculationResult | null>(null);
@@ -300,7 +307,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const result=this.chartResult();
     if(result?.kind!=='ready') return [];
     const data=buildTemaRenderData(result.chart,this.chartUtc());
-    return data ? dodecatemoriaRows(data,this.selectedHouse()) : [];
+    return data ? dodecatemoriaRows(data,this.effectiveHouse()) : [];
   });
   readonly calculating = signal(false);
   readonly overlayBusy = signal(false);
@@ -308,6 +315,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly mode = signal<ChartMode>('natal');
   readonly overlay = signal<(OverlayChart & {name: string; sessionId: number | null}) | null>(null);
   readonly effectiveMode = computed(() => (this.mode() === 'transits' || this.mode() === 'synastry') && !this.overlay() ? 'natal' : this.mode());
+  readonly synastryDirection = signal<'A_TO_B'|'B_TO_A'>('A_TO_B');
   readonly chartSettings = signal<ChartSettings>(defaultChartSettings());
   readonly natalAspectRows = computed(() => {
     const result = this.chartResult();
@@ -328,7 +336,18 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!other) return [];
     return mode === 'transits'
       ? aspectTable(other, natal, this.chartSettings(), ASPECT_DEFINITIONS, 'SKY_TO_NATAL', {provider:comparison.provider,chart:comparison.chart,utcIso:comparison.utcIso}, {provider:result.provider,chart:result.chart,utcIso:this.chartUtc()})
-      : aspectTable(natal, other, this.chartSettings(), ASPECT_DEFINITIONS);
+      : this.synastryDirection()==='A_TO_B'
+        ? aspectTable(natal,other,this.chartSettings(),ASPECT_DEFINITIONS,'A_TO_B')
+        : aspectTable(other,natal,this.chartSettings(),ASPECT_DEFINITIONS,'B_TO_A');
+  });
+  readonly synastryHouseRows = computed(()=>{
+    const result=this.chartResult(),comparison=this.overlay(),house=this.effectiveHouse();
+    if(result?.kind!=='ready' || this.effectiveMode()!=='synastry' || !comparison || !house) return [];
+    const natal=buildTemaRenderData(result.chart,this.chartUtc()),other=buildTemaRenderData(comparison.chart,comparison.utcIso);
+    if(!natal || !other) return [];
+    return this.synastryDirection()==='A_TO_B'
+      ? synastryHouseRows(natal,other,house,this.chartSettings().points)
+      : synastryHouseRows(other,natal,house,this.chartSettings().points);
   });
   readonly navigationError = signal(false);
   readonly navigationCalculationError = signal(false);
@@ -760,6 +779,7 @@ export class AppComponent implements OnInit, OnDestroy {
   setMode(mode: string): void {
     this.pauseLiveSky();
     if (mode === 'natal' || mode === 'latitude' || mode === 'transits' || mode === 'synastry') {
+      if(mode!==this.mode()) {this.overlay.set(null);this.archivedOverlayId.set('');this.overlayError.set(false);}
       this.mode.set(mode);if(mode==='transits' || mode==='synastry') void this.refreshArchive();
     }
   }
@@ -777,11 +797,11 @@ export class AppComponent implements OnInit, OnDestroy {
     if(this.overlayBusy() || this.calculating() || active?.kind!=='ready' || state?.kind!=='ready') return;
     const chart=state.charts.find(item=>item.id===id);
     if(!chart) return;
-    const generation=this.startupGeneration;
+    const generation=this.startupGeneration, mode=this.mode(), origin=this.tab();
     this.overlayBusy.set(true);this.overlayError.set(false);
     try {
       const result=await calculateChart({utcIso:chart.utcIso,latMicro:chart.latMicro,lngMicro:chart.lngMicro});
-      if(this.chartResult()!==active || this.destroyed || generation!==this.startupGeneration) return;
+      if(this.chartResult()!==active || this.destroyed || generation!==this.startupGeneration || this.mode()!==mode || this.tab()!==origin) return;
       if(result.kind!=='ready') {this.overlayError.set(true);return;}
       this.archivedOverlayId.set(id);
       this.overlay.set({chart:result.chart,provider:result.provider,utcIso:chart.utcIso,name:chart.name,sessionId:null});
@@ -792,15 +812,18 @@ export class AppComponent implements OnInit, OnDestroy {
     const place = this.chartPlace;
     const active = this.chartResult();
     const origin = this.tab();
+    const mode = this.mode();
+    const generation = this.startupGeneration;
     if (!place || active?.kind !== 'ready' || this.calculating() || this.overlayBusy()) return;
     this.overlayBusy.set(true);
     this.overlayError.set(false);
     try {
       const utcIso = new Date().toISOString();
       const result = await calculateChart({utcIso, latMicro: Math.round(Number(place.latitude) * 1e6), lngMicro: Math.round(Number(place.longitude) * 1e6)});
-      if (this.chartResult() !== active || this.tab() !== origin || this.destroyed) return;
+      if (this.chartResult() !== active || this.tab() !== origin || this.mode() !== mode || this.startupGeneration !== generation || this.destroyed) return;
       if (result.kind !== 'ready') { this.overlayError.set(true); return; }
       this.overlay.set({chart: result.chart, provider:result.provider, utcIso, name: this.locale() === 'it' ? 'Cielo attuale' : 'Current sky', sessionId: null});
+      this.archivedOverlayId.set('');
       this.mode.set('transits');
     } finally {this.overlayBusy.set(false);}
   }
@@ -833,7 +856,8 @@ export class AppComponent implements OnInit, OnDestroy {
     if(tab === 'archive' || tab === 'settings') { this.pendingArchiveDelete.set(null); void this.refreshArchive(); }
   }
   setChartPanel(panel:ChartPanel):void {
-    if(panel==='chart' || panel==='latitude') {this.mode.set(panel==='latitude'?'latitude':'natal');this.overlay.set(null);}
+    if(panel==='latitude') {this.mode.set('latitude');this.overlay.set(null);this.archivedOverlayId.set('');}
+    if(panel==='chart' && this.mode()==='latitude') this.mode.set('natal');
     this.chartPanel.set(panel);
   }
   retryStartup():void {void this.initializeStartup();}

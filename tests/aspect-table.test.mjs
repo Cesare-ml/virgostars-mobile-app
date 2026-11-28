@@ -41,6 +41,18 @@ test('natal rows remain independent of the selected comparison and Phi keeps its
   settings.showAspects=false;
   assert.deepEqual(aspectTable(natal,null,settings,ASPECT_DEFINITIONS),before);
 });
+test('reversing synastry swaps source and target, preserves directed Phi and applies the target orb',()=>{
+  const settings=defaultChartSettings();settings.aspects.philunare.active=true;
+  const natal=chart(0,80),comparison=chart(137.5,3);
+  settings.points.Sun.orb=1;settings.points.Moon.orb=5;
+  const forward=aspectTable(natal,comparison,settings,ASPECT_DEFINITIONS,'A_TO_B');
+  const reverse=aspectTable(comparison,natal,settings,ASPECT_DEFINITIONS,'B_TO_A');
+  assert.ok(find(forward,'Sun','Sun','philunare'));
+  assert.equal(find(reverse,'Sun','Sun','philunare'),undefined);
+  assert.ok(find(forward,'Sun','Moon','congiunzione'));
+  assert.equal(find(reverse,'Moon','Sun','congiunzione'),undefined);
+  assert.ok(reverse.every(row=>row.trend===null));
+});
 
 function sourced(sun,moon,sunSpeed,moonSpeed) {
   const data=chart(sun,moon), utcIso='2000-01-01T12:00:00.000Z';

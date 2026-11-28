@@ -7,6 +7,12 @@ after the application and release gates are ready.
 
 ## Implemented in this working tree
 
+- Transits and synastry comparison controls are available as prototypes. They
+  reuse the shared renderer and directional aspect calculations; synastry can
+  reverse the aspect and house-placement lists. When the charts have no common
+  house system the wheel is unavailable instead of guessing. Synthetic browser
+  checks exercise comparison selection, both directions, house fallback and a
+  stale calculation; physical-device and numerical validation remain open.
 - Elementi can show the available traditional planets' dodecatemoria using the
   existing shared calculation and selected house system. This is a local view;
   browser and unit tests do not constitute a physical-device or scientific test.
