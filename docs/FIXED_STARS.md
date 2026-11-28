@@ -4,8 +4,8 @@ The Tools panel accepts a user-supplied Desktop-compatible JSON catalogue with
 schema `virgostars-desktop-stars/1`, then calculates a searchable list for the
 current chart with the default VirgoStars-Ephemeris provider and a separately
 supplied DE441 kernel. No star catalogue or ephemeris is bundled or downloaded.
-The optional Swiss provider does not implement this command. Chart markers,
-stellar contacts and interpretations are not implemented by this list.
+The optional Swiss provider does not implement this command. Stellar contacts
+and interpretations are not implemented by this list.
 
 The native importer bounds the catalogue to 8 MiB and 2,048 records and
 validates it before replacing the installed copy. A failed import preserves the
@@ -46,6 +46,17 @@ are shown as unavailable, not estimated. The optional maximum magnitude includes
 the boundary and has a separate switch for unknown values; filters last only for
 the current session. Changing the chart or
 successfully replacing calculation data invalidates the previous result.
+
+After calculation, the user can opt to show the first 32 matching stars as
+markers on the natal wheel. Search and magnitude filters select the set; the
+list reports its larger limit separately. The shared renderer can displace
+markers to reduce overlaps while retaining the calculated longitude. Markers
+are suspended in transit, synastry and latitude views and reappear when the
+natal wheel returns. A new chart, ephemeris update or successful catalogue
+replacement removes the old positions until recalculation. No hover labels,
+planetary/axis contacts or interpretations are implied. Synthetic browser
+screenshots were checked; real-device rendering and numerical accuracy remain
+unverified.
 After replacing DE441, USNO or Chiron data, an open chart is marked as old and
 must be recalculated before calculating stars. Replacing just the star
 catalogue invalidates its list without marking the underlying chart old.

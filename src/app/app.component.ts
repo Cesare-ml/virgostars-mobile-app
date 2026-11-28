@@ -357,6 +357,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if(value==='tutti' || this.availableDodecatemoriaPoints().includes(value)) this.dodecatemoriaPoint.set(value);
   }
   readonly fixedStarsBusy=signal(false);
+  readonly showFixedStarsOnWheel=signal(false);
   readonly fixedStarSearch=signal('');
   readonly fixedStarMagnitudeLimit=signal<number|null>(null);
   readonly fixedStarsIncludeUnknownMagnitude=signal(true);
@@ -382,6 +383,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const cusps=chart?.kind==='ready' ? chart.chart.houses.find(item=>item.id===house)?.cuspsDeg : undefined;
     return this.matchingFixedStars().slice(0,100).map(star=>fixedStarDisplay(star,cusps));
   });
+  readonly fixedStarsForWheel=computed(()=>this.showFixedStarsOnWheel() ? this.matchingFixedStars().slice(0,32)
+    .map(star=>({id:star.id,longitude:star.longitudeDeg,magnitude:star.magnitude})) : []);
   async loadFixedStars():Promise<void> {
     this.pauseLiveSky();
     const chart=this.chartResult(),utcIso=this.chartUtc(),place=this.chartPlace,generation=this.startupGeneration;
