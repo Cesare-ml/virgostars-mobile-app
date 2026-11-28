@@ -14,8 +14,23 @@ renderer’s default lot orbs and the user's aspect settings. The overlay is
 paused when a comparison is selected, in latitude view, and while the displayed
 chart predates replaced ephemeris data. The setting is in memory only. The
 open-font CI preview uses letter abbreviations (Ty, Da, Ba, An, Er, He, To,
-Ni, Ne), not the original VirgoStars artwork. Arabic-part overlays are not yet
-implemented.
+Ni, Ne), not the original VirgoStars artwork.
+
+From the Arabic-parts list, the user can select one formula and show the
+experimental Studio projection on the natal or transit wheel. It passes the
+shared Regolo formula and already computed positions to the shared renderer;
+the wheel shifts its displayed planetary positions by the formula's offset and
+draws the Studio arc. Planet and aspect lists continue to describe the
+unprojected chart. The adapter checks that the displayed longitude agrees with
+the formula's referenced point and handles Studio's MC and DAIMON spellings;
+missing or inconsistent references do not activate a projection. Kleroi,
+dodecatemoria and fixed-star overlays are suspended while the projection is
+active and resume afterwards. The selection is session-only, follows the
+selected house where the same formula remains available, and is suspended for
+synastry or an outdated chart. A changed chart clears the selection.
+Moon-dependent formulas are
+selectable only while the corresponding local moon calculation is available.
+Synthetic unit and browser tests do not establish scientific or device parity.
 
 The input chart requires an explicit instant, Ascendant and Sun/Moon positions;
 the existing local archive and temporary chart flows require an instant, while
