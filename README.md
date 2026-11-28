@@ -17,7 +17,7 @@ In **Options → DE441 ephemeris data**, import or update a compatible classic D
 
 After an ephemeris-data replacement, an already open chart keeps its previous positions and is marked for recalculation. Recalculate it before opening a comparison or calculating fixed stars; a failed recalculation keeps the previous chart. Saved chart inputs remain in the archive. Replacing only a fixed-star catalogue does not require recalculating the chart.
 
-The experimental Tools panel can import a user-supplied Desktop-compatible fixed-star catalogue and calculate a searchable list for the current chart. The list shows position details and Studio-profile natal conjunction and axis contacts, with separate orb controls and an optional contact filter. The natal wheel can display up to the first 32 matching stars. No catalogue is bundled; the legacy axis convention has limitations for circumpolar stars. [Format and limitations](docs/FIXED_STARS.md).
+The experimental Tools panel can import a user-supplied Desktop-compatible fixed-star catalogue and calculate a searchable list for the current chart. The list shows position details and Studio-profile natal conjunction and axis contacts, with separate orb controls, an optional contact filter and optional dodecatemoria conjunctions. The natal wheel can display up to the first 32 matching stars. No catalogue is bundled; the legacy axis convention has limitations for circumpolar stars. [Format and limitations](docs/FIXED_STARS.md).
 
 On the chart, use the zoom controls to enlarge the wheel up to 300%, then scroll in either direction to explore it. Fit returns to the full wheel; planet selection remains available while zoomed.
 
