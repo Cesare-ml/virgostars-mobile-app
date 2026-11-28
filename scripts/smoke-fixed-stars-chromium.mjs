@@ -75,11 +75,11 @@ try {
   await lotButton.click();
   const filter=page.getByLabel('Kleroi da mostrare');
   await filter.selectOption('principal');
-  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(x=>decodeURIComponent(x.name).endsWith('/elementi-celesti/Daimon.png')),{timeout:30000});
+  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(x=>decodeURIComponent(x.name).endsWith('/elementi-celesti/Daimon.png')),null,{timeout:30000});
   await page.waitForTimeout(1000);
   const principalImage=await captureWheel();
   await filter.selectOption('planetary');
-  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(x=>decodeURIComponent(x.name).endsWith('/elementi-celesti/Eros.png')),{timeout:30000});
+  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(x=>decodeURIComponent(x.name).endsWith('/elementi-celesti/Eros.png')),null,{timeout:30000});
   await page.waitForTimeout(1000);
   const planetaryImage=await captureWheel();
   assert.notDeepEqual(principalImage,planetaryImage,'different lot groups must change the rendered wheel');
