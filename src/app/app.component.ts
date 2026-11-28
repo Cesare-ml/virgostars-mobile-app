@@ -194,7 +194,7 @@ export class AppComponent implements OnInit, OnDestroy {
     } finally {this.archiveBusy.set(false);}
   }
   async openArchivedChart(chart:SavedChartV1):Promise<void> {
-    if(this.archiveBusy() || this.calculating() || this.overlayBusy()) return;
+    if(this.ephemerisBusy() || this.archiveBusy() || this.calculating() || this.overlayBusy()) return;
     const local=instantToCivilExact(Date.parse(chart.utcIso),chart.timeZone);
     if(!local) {this.archiveState.set({kind:'invalid_request'});return;}
     const generation=this.startupGeneration;
@@ -225,6 +225,35 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly ephemerisProgress = signal(0);
   readonly ephemerisResult = signal<ImportResult | ''>('');
   readonly starImportResult = signal<ImportResult | ''>('');
+  readonly ephemerisImportBlocked = computed(()=>this.ephemerisBusy() || this.fixedStarsBusy() || this.calculating() || this.overlayBusy() || this.startupBusy() || this.liveSkyBusy());
+  private readonly outdatedCharts = new WeakSet<object>();
+  private readonly outdatedRevision = signal(0);
+  readonly chartDataOutdated = computed(()=>{this.outdatedRevision();const chart=this.chartResult();return !!chart && this.outdatedCharts.has(chart);});
+  readonly refreshChartError = signal(false);
+  private markChartsOutdated():void {
+    const current=this.chartResult(), base=this.navigationBase();
+    if(current?.kind==='ready') this.outdatedCharts.add(current);
+    if(base) this.outdatedCharts.add(base.result);
+    for(const chart of this.sessionCharts()) this.outdatedCharts.add(chart.result);
+    this.outdatedRevision.update(value=>value+1);
+    this.overlay.set(null);this.archivedOverlayId.set('');this.mode.set('natal');
+    this.refreshChartError.set(false);
+  }
+  async refreshCurrentChart():Promise<void> {
+    const previous=this.chartResult(), place=this.chartPlace, utcIso=this.chartUtc();
+    if(previous?.kind!=='ready' || !place || !this.chartDataOutdated() || this.ephemerisImportBlocked()) return;
+    this.pauseLiveSky();this.stopSkyHold();this.calculating.set(true);this.refreshChartError.set(false);
+    const generation=++this.startupGeneration;
+    try {
+      const result=await calculateChart({utcIso,latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6)});
+      if(this.destroyed || generation!==this.startupGeneration || this.chartResult()!==previous || this.chartPlace!==place || this.chartUtc()!==utcIso) return;
+      if(result.kind!=='ready') {this.refreshChartError.set(true);return;}
+      this.chartResult.set(result);
+      this.selectedHouse.update(house=>result.chart.houses.find(item=>item.id===house)?.id ?? result.chart.houses[0]?.id ?? null);
+      if(!result.chart.bodies.some(body=>body.id===this.selectedPlanet())) this.selectedPlanet.set(null);
+      const base=this.navigationBase();if(base?.result===previous) this.navigationBase.set({...base,result});
+    } finally {this.calculating.set(false);}
+  }
   private ephemerisAbort?: AbortController;
   coverageDate(julianDay:number):string {
     const date = new Date((julianDay - 2_440_587.5) * 86_400_000);
@@ -235,7 +264,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
-    if (!files.length || this.ephemerisBusy() || this.fixedStarsBusy()) return;
+    if (!files.length || this.ephemerisImportBlocked()) return;
+    this.pauseLiveSky();this.stopSkyHold();
     const usno=kind === 'usno' ? usnoSelection(files) : null;
     if (kind === 'usno' && !usno) { this.ephemerisResult.set('missing_usno_files'); return; }
     const file=usno?.blob ?? files[0];
@@ -245,7 +275,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const spec=kind === 'usno' ? {kind:'usno' as const,parts:usno!.parts} : kind === 'chiron' ? {kind:'chiron' as const} : kind === 'stars' ? {kind:'stars' as const} : undefined;
       const result = await importEphemeris(file, abort.signal, n => this.ephemerisProgress.set(Math.round(n * 100)), undefined, spec);
-      if(result==='imported') this.fixedStarsSnapshot.set(null);
+      if(result==='imported') {this.fixedStarsSnapshot.set(null);if(kind!=='stars') this.markChartsOutdated();}
       if(kind==='stars') this.starImportResult.set(result); else this.ephemerisResult.set(result);
       await this.refreshEphemeris();
     } finally { this.ephemerisAbort = undefined; this.ephemerisBusy.set(false); }
@@ -339,7 +369,7 @@ export class AppComponent implements OnInit, OnDestroy {
   async loadFixedStars():Promise<void> {
     this.pauseLiveSky();
     const chart=this.chartResult(),utcIso=this.chartUtc(),place=this.chartPlace,generation=this.startupGeneration;
-    if(chart?.kind!=='ready' || !place || this.fixedStarsBusy() || this.ephemerisBusy()) return;
+    if(chart?.kind!=='ready' || !place || this.chartDataOutdated() || this.fixedStarsBusy() || this.ephemerisBusy()) return;
     this.fixedStarsBusy.set(true);
     try {
       const result=await fixedStars({utcIso,latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6)});
@@ -516,6 +546,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.tab.set(this.chartResult()?.kind==='ready'?'chart':'archive');
   }
   async calculate(navigating = false, destination?: ChartPlace): Promise<void> {
+    if(this.ephemerisBusy()) return;
     const fromNewChart=this.tab()==='new-chart';
     if (!navigating) {this.pauseLiveSky();++this.startupGeneration;}
     if (this.calculating() || this.overlayBusy() || (!navigating && this.archiveBusy())) return;
@@ -725,7 +756,7 @@ export class AppComponent implements OnInit, OnDestroy {
   restoreNavigation(): void {
     this.pauseLiveSky();
     const base = this.navigationBase();
-    if (!base || !this.canRestoreNavigation() || this.calculating() || this.overlayBusy()) return;
+    if (this.ephemerisBusy() || !base || !this.canRestoreNavigation() || this.calculating() || this.overlayBusy()) return;
     const local = instantToCivilExact(Date.parse(base.utcIso), base.place.zone);
     if (!local) return;
     this.closeRelocation();
@@ -768,7 +799,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   restoreSessionChart(chart: SessionChart, stayOnHome = false): void {
     this.pauseLiveSky();
-    if (this.calculating() || this.overlayBusy()) return;
+    if (this.ephemerisBusy() || this.calculating() || this.overlayBusy()) return;
     const local = instantToCivilExact(Date.parse(chart.utcIso), chart.place.zone);
     if (!local) return;
     if(this.chartIsSky() && this.chartPlace) this.skyPlace={...this.chartPlace};
@@ -822,6 +853,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   setMode(mode: string): void {
     this.pauseLiveSky();
+    if(this.chartDataOutdated() && (mode==='transits' || mode==='synastry')) return;
     if (mode === 'natal' || mode === 'latitude' || mode === 'transits' || mode === 'synastry') {
       if(mode!==this.mode()) {this.overlay.set(null);this.archivedOverlayId.set('');this.overlayError.set(false);}
       this.mode.set(mode);if(mode==='transits' || mode==='synastry') void this.refreshArchive();
@@ -831,11 +863,12 @@ export class AppComponent implements OnInit, OnDestroy {
     this.pauseLiveSky();
     this.archivedOverlayId.set('');
     const chart = this.sessionCharts().find(item => String(item.id) === id);
-    this.overlay.set(chart ? {chart: chart.result.chart, provider:chart.result.provider, utcIso: chart.utcIso, name: chart.name, sessionId: chart.id} : null);
+    this.overlay.set(chart && !this.chartDataOutdated() && !this.outdatedCharts.has(chart.result) && !this.ephemerisBusy() ? {chart: chart.result.chart, provider:chart.result.provider, utcIso: chart.utcIso, name: chart.name, sessionId: chart.id} : null);
     this.overlayError.set(false);
   }
   async selectArchivedOverlay(id:string):Promise<void> {
     this.pauseLiveSky();
+    if(this.chartDataOutdated() || this.ephemerisBusy()) return;
     const active=this.chartResult(), state=this.archiveState();
     if(!id) {this.archivedOverlayId.set('');this.overlay.set(null);return;}
     if(this.overlayBusy() || this.calculating() || active?.kind!=='ready' || state?.kind!=='ready') return;
@@ -853,6 +886,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   async currentSky(): Promise<void> {
     this.pauseLiveSky();
+    if(this.chartDataOutdated() || this.ephemerisBusy()) return;
     const place = this.chartPlace;
     const active = this.chartResult();
     const origin = this.tab();
@@ -889,6 +923,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   navigate(tab: Tab): void {
+    if(this.ephemerisBusy()) return;
     if(this.tab()==='new-chart' && (this.calculating() || this.archiveBusy())) return;
     ++this.startupGeneration;
     this.stopSkyHold();
@@ -900,6 +935,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if(tab === 'archive' || tab === 'settings') { this.pendingArchiveDelete.set(null); void this.refreshArchive(); }
   }
   setChartPanel(panel:ChartPanel):void {
+    if(this.ephemerisBusy()) return;
     if(panel==='latitude') {this.mode.set('latitude');this.overlay.set(null);this.archivedOverlayId.set('');}
     if(panel==='chart' && this.mode()==='latitude') this.mode.set('natal');
     this.chartPanel.set(panel);
@@ -952,7 +988,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async openCurrentSky():Promise<void> {
-    if(this.calculating() || this.overlayBusy() || this.tab()!=='chart') return;
+    if(this.ephemerisBusy() || this.calculating() || this.overlayBusy() || this.tab()!=='chart') return;
     if(this.chartIsSky()) {this.toggleLiveSky();return;}
     this.pauseLiveSky();this.stopSkyHold();this.skyReturnError.set(false);
     const generation=++this.startupGeneration, place={...this.skyPlace};
@@ -971,7 +1007,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   toggleLiveSky(): void {
     if (this.liveSky()) { this.pauseLiveSky(); return; }
-    if (this.destroyed || document.hidden || this.liveSkyBusy() || this.calculating() || this.overlayBusy() ||
+    if (this.destroyed || document.hidden || this.ephemerisBusy() || this.liveSkyBusy() || this.calculating() || this.overlayBusy() ||
         !this.chartPlace || this.chartResult()?.kind !== 'ready' || this.tab() !== 'chart') return;
     this.pendingSkyStep.set(null);
     this.navigationError.set(false);

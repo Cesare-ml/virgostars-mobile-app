@@ -18,6 +18,9 @@ Positions with only approximate ecliptic input, or where solar deflection was
 omitted because of occultation, are marked approximate. The list displays at
 most 100 matches and reports omitted calculation results. Changing the chart or
 successfully replacing calculation data invalidates the previous result.
+After replacing DE441, USNO or Chiron data, an open chart is marked as old and
+must be recalculated before calculating stars. Replacing just the star
+catalogue invalidates its list without marking the underlying chart old.
 
 Tests include fictional catalogues, a synthetic Chromium interaction test and a
 local real-DE441 calculation of one fictional star with two observer locations.

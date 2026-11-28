@@ -31,6 +31,7 @@ try {
         {id:'33333333-3333-4333-8333-333333333333',name:'Case diverse',utcIso:'1998-01-01T12:00:00.000Z',timeZone:'UTC',latMicro:0,lngMicro:0,placeName:'',createdAtMs:1,updatedAtMs:1}]};
       if(command==='calculate_chart') {
         globalThis.starChartCalls=(globalThis.starChartCalls||0)+1;
+        if(globalThis.failChart) throw Error('fictional calculation failure');
         if(globalThis.deferComparison) {
           globalThis.deferComparison=false;
           await new Promise(resolve=>{globalThis.finishComparison=resolve;});
@@ -44,7 +45,7 @@ try {
       }
       if(command==='ephemeris_import_begin') {if(args.kind!==undefined && args.kind!=='stars')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
       if(command==='ephemeris_import_chunk' || command==='ephemeris_import_cancel')return null;
-      if(command==='ephemeris_import_finish') {if(globalThis.failStarImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;return null;}
+      if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;return null;}
       if(command==='calculate_fixed_stars') {
         if(globalThis.deferStars){globalThis.deferStars=false;await new Promise(resolve=>{globalThis.finishStars=resolve;});}
         if(!globalThis.starCatalogInstalled)return {protocolVersion:1,status:'catalog_missing',catalog:'none',unavailableCount:0,stars:[]};
@@ -57,6 +58,10 @@ try {
   await page.goto('http://localhost/',{waitUntil:'domcontentloaded'});
   const menu=page.getByRole('navigation',{name:'Sezioni della carta'});
   await page.locator('vs-chart-wheel canvas').waitFor({state:'visible',timeout:45000});
+  const initialCalls=await page.evaluate(()=>globalThis.starChartCalls);
+  await page.getByRole('button',{name:'Avanti nel tempo'}).click();
+  await page.waitForFunction(previous=>globalThis.starChartCalls>previous,initialCalls);
+  await page.waitForFunction(()=>!document.querySelector('.sky-quick-actions button:last-child')?.disabled);
   await menu.getByRole('button',{name:'Strumenti'}).click();
   const stars=page.locator('.fixed-stars');
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
@@ -76,6 +81,11 @@ try {
   await stars.getByText('Importazione non riuscita: il catalogo precedente è conservato.').waitFor();
   assert.match(await stars.locator('li').innerText(),/Example 119/);
   await page.evaluate(()=>{globalThis.failStarImport=false;});
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  await page.getByRole('button',{name:'Transiti',exact:true}).click();
+  await page.getByRole('button',{name:'Usa cielo attuale'}).click();
+  await page.getByText('Confronto: Cielo attuale',{exact:false}).waitFor();
+  await menu.getByRole('button',{name:'Strumenti'}).click();
   await page.evaluate(()=>{globalThis.deferStars=true;});
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
   await page.waitForFunction(()=>typeof globalThis.finishStars==='function');
@@ -86,11 +96,47 @@ try {
   assert.equal(await de441.isDisabled(),true);
   await page.evaluate(()=>{globalThis.finishStars();globalThis.finishStars=null;});
   await page.waitForFunction(()=>!document.querySelector('.option-detail input[type=file]')?.disabled);
+  await page.evaluate(()=>{globalThis.failStarImport=true;});
+  await de441.setInputFiles({name:'invalid.eph',buffer:Buffer.from('bad')});
+  await page.getByText('File non valido o incompleto per questo motore.').waitFor();
+  await bottom.getByRole('button',{name:'Carta'}).click();
+  assert.equal(await page.getByRole('button',{name:'Ricalcola questo tema'}).count(),0);
+  assert.match(await stars.locator('li').innerText(),/Example 119/);
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  await page.getByText('Confronto: Cielo attuale',{exact:false}).waitFor();
+  await bottom.getByRole('button',{name:'Opzioni'}).click();
+  await page.getByRole('button',{name:'Effemeridi DE441'}).click();
+  await page.evaluate(()=>{globalThis.failStarImport=false;});
+  await page.evaluate(()=>{globalThis.deferImport=true;});
   await de441.setInputFiles({name:'fictional.eph',buffer:Buffer.from('fake')});
+  await page.waitForFunction(()=>typeof globalThis.finishImport==='function');
+  assert.equal(await bottom.getByRole('button',{name:'Carta'}).isDisabled(),true);
+  await page.evaluate(()=>globalThis.finishImport());
   await page.getByText('File installato. Ricalcola le carte già aperte per usare i nuovi dati.').waitFor();
   await bottom.getByRole('button',{name:'Carta'}).click();
+  const refresh=page.getByRole('button',{name:'Ricalcola questo tema'});
+  await refresh.waitFor();
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  assert.equal(await page.getByRole('button',{name:'Transiti',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Tema',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await page.getByText('Confronto: Cielo attuale',{exact:false}).count(),0);
   await menu.getByRole('button',{name:'Strumenti'}).click();
   assert.equal(await stars.locator('li').count(),0);
+  assert.equal(await stars.getByRole('button',{name:'Calcola stelle del tema'}).isDisabled(),true);
+  await page.evaluate(()=>{globalThis.failChart=true;});
+  await refresh.click();
+  await page.getByText('Ricalcolo non disponibile: il tema precedente è conservato.').waitFor();
+  assert.equal(await stars.getByRole('button',{name:'Calcola stelle del tema'}).isDisabled(),true);
+  await page.evaluate(()=>{globalThis.failChart=false;});
+  await refresh.click();
+  await refresh.waitFor({state:'detached'});
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  await page.getByRole('button',{name:'Ripristina',exact:true}).click();
+  await refresh.waitFor();
+  assert.equal(await page.getByRole('button',{name:'Transiti',exact:true}).isDisabled(),true);
+  await refresh.click();
+  await refresh.waitFor({state:'detached'});
+  await menu.getByRole('button',{name:'Strumenti'}).click();
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
   assert.match(await stars.locator('li').innerText(),/Example 119/);
   await input.setInputFiles(file);
@@ -108,5 +154,5 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await stars.locator('li').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Synthetic fixed-star import, bounded results, failed update and stale calculation smoke passed.');
+  console.log('Synthetic fixed-star import and ephemeris refresh smoke passed, including failed refresh, comparison gating and stale results.');
 } finally {await browser.close();}
