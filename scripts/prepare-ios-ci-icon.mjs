@@ -1,6 +1,6 @@
 // Reconstruct a CI launcher from the maintainer's own committed mark if the
 // legacy 1024px source is truncated. Never download an icon from elsewhere.
-import sharp from '../../astrological-charts/node_modules/sharp/lib/index.js';
+import sharp from './charts-sharp.mjs';
 import { mkdir } from 'node:fs/promises';
 const icon = 'src/assets/virgostars-icon.png';
 const fallback = 'src/assets/virgostars-mark.png';

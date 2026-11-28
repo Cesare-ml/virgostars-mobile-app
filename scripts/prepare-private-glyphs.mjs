@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
-import sharp from '../../astrological-charts/node_modules/sharp/lib/index.js';
+import sharp from './charts-sharp.mjs';
 
 const source=resolve('../astrological-assets');
 const output=resolve('.local/private-glyphs');

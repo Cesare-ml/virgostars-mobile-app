@@ -2,7 +2,7 @@ import {chromium} from '../../astrological-charts/node_modules/playwright-core/i
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import sharp from '../../astrological-charts/node_modules/sharp/lib/index.js';
+import sharp from './charts-sharp.mjs';
 
 const root=path.resolve('dist/virgostars-mobile/browser');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
