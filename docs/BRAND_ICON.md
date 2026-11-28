@@ -2,7 +2,7 @@
 
 The official golden VirgoStars emblem supplied by the maintainer on 18 November 2026 replaces the temporary abstract star. Original proportions and fine-grain gold texture are preserved; the background `#101726` and centered safety margin keep the disk visible behind Android/iOS rounded masks.
 
-- `src/assets/virgostars-icon.png` (1024px) is the source for `npm run icons` (`tauri icon`).
+- `src/assets/virgostars-icon.png` (512px) is the source for `npm run icons` (`tauri icon`). It was restored byte-for-byte from the already checked-in 512px Tauri icon after the previous 1024px source failed PNG decoding; no higher-resolution recovery is claimed.
 - `src/assets/virgostars-mark.png` is the transparent header mark used by the Angular shell.
 - `src-tauri/icons/` contains Tauri-native PNG, ICO and ICNS files for deterministic builds.
 - Run `npm run icons` before building if an already-initialized Android/iOS IDE project is using old cached launcher icons; initialize with `npm run android:init` or `npm run ios:init` when needed.
