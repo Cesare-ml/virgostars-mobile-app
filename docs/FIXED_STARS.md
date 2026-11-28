@@ -68,7 +68,14 @@ that filter. The method uses strict orb boundaries and the native azimuth is
 converted from south-through-west to north-through-east. Axis labels reproduce
 Studio's legacy azimuth convention and can be misleading for circumpolar stars;
 they are not an independent astronomical validation. Markers remain at their
-physical stellar longitude. Dodecatemoria contacts are not yet included.
+physical stellar longitude. An optional analysis also matches the star against
+the calculated dodecatemoria of visible traditional planets, using the same
+longitude orb. It shows these separately from ordinary natal conjunctions and
+includes them in the contact-only filter. The selected planet is shared with
+the wheel's dodecatemoria selector; the analysis and drawing can be toggled
+independently. Hidden or unavailable selections reset to all visible planets.
+This analysis does not calculate axis contacts from projected planets or move
+stellar markers.
 After replacing DE441, USNO or Chiron data, an open chart is marked as old and
 must be recalculated before calculating stars. Replacing just the star
 catalogue invalidates its list without marking the underlying chart old.
@@ -84,3 +91,7 @@ Studio-profile azimuth conversion, strict boundaries, disabled orbs, visible
 points and missing data. A Chromium fixture also exercised the contact-only
 filter and zero-orb controls. These checks are not physical-device or
 independent astronomical validation.
+The optional dodecatemoria contacts also have local synthetic tests for point
+visibility, selected planet, disabled orbs and missing horizon data. A
+Chromium fixture checked a projection-only match, filtering and synchronization
+of the selection with the wheel; this is not a physical-device test.

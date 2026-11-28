@@ -166,6 +166,8 @@
                 <label class="magnitude-unknown"><input type="checkbox" [checked]="fixedStarsIncludeUnknownMagnitude()" (change)="fixedStarsIncludeUnknownMagnitude.set($any($event.target).checked)"> {{ locale() === 'it' ? 'Includi magnitudine sconosciuta' : 'Include unknown magnitude' }}</label>
                 <label>{{ locale() === 'it' ? 'Orbita congiunzioni (0: disattivate)' : 'Conjunction orb (0: disabled)' }} <input type="number" min="0" max="15" step="0.1" [value]="fixedStarLongitudeOrb()" (change)="setFixedStarOrb($any($event.target),'longitude')">°</label>
                 <label>{{ locale() === 'it' ? 'Orbita assi (0: disattivati)' : 'Axis orb (0: disabled)' }} <input type="number" min="0" max="15" step="0.1" [value]="fixedStarAxisOrb()" (change)="setFixedStarOrb($any($event.target),'axis')">°</label>
+                <label><input type="checkbox" [checked]="fixedStarsIncludeDodecatemoria()" (change)="fixedStarsIncludeDodecatemoria.set($any($event.target).checked)"> {{ locale() === 'it' ? 'Includi contatti con i dodecatemori' : 'Include dodecatemoria contacts' }}</label>
+                @if (fixedStarsIncludeDodecatemoria()) { <label>{{ locale() === 'it' ? 'Dodecatemorio per i contatti' : 'Dodecatemorion for contacts' }} <select [value]="dodecatemoriaPoint()" (change)="selectDodecatemoriaPoint($any($event.target).value)"><option value="tutti" [selected]="dodecatemoriaPoint() === 'tutti'">{{ locale() === 'it' ? 'Tutti i pianeti visibili' : 'All visible planets' }}</option>@for (point of availableDodecatemoriaPoints(); track point) { <option [value]="point" [selected]="dodecatemoriaPoint() === point">{{ pointLabel(point,locale()) }}</option> }</select></label> }
                 <label><input type="checkbox" [checked]="fixedStarsContactsOnly()" (change)="fixedStarsContactsOnly.set($any($event.target).checked)"> {{ locale() === 'it' ? 'Solo stelle con contatti' : 'Only stars with contacts' }}</label>
                 <p>{{ locale() === 'it' ? 'I contatti usano i punti natali visibili. Il metodo degli assi può essere impreciso per stelle circumpolari; i marcatori mantengono la longitudine della stella.' : 'Contacts use visible natal points. The axis method can be inaccurate for circumpolar stars; markers retain the star longitude.' }}</p>
                 @if (matchingFixedStars().length > 100) { <p>{{ locale() === 'it' ? 'Mostrate le prime 100 corrispondenze su' : 'Showing the first 100 matches of' }} {{ matchingFixedStars().length }}.</p> }
@@ -185,6 +187,15 @@
                         @if (!contact.axis && !contact.conjunctions.length) { — }
                       } @else { {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }} }
                     } @else { {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }} }</dd>
+                    @if (fixedStarsIncludeDodecatemoria()) {
+                      <dt>{{ locale() === 'it' ? 'Contatti con dodecatemori' : 'Dodecatemoria contacts' }}</dt>
+                      <dd>@if (row.contact; as contact) {
+                        @if (contact.kind === 'ready') {
+                          @for (point of contact.projectedConjunctions; track point) { {{ pointLabel(point,locale()) }}{{ $last ? '' : ', ' }} }
+                          @if (!contact.projectedConjunctions.length) { — }
+                        } @else { {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }} }
+                      } @else { {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }} }</dd>
+                    }
                   </dl>
                 </details></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna stella disponibile.' : 'No stars available.' }}</li> }</ul>
               } @else if (stars.kind === 'catalog_missing') { <p role="status">{{ locale() === 'it' ? 'Importa prima un catalogo compatibile.' : 'Import a compatible catalog first.' }}</p> }

@@ -31,7 +31,7 @@ import {SETTINGS_ENTRIES,filterSettings,type SettingsPage} from './settings-menu
 import {fixedStars} from './native/fixed-stars';
 import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
-import {fixedStarContact,visibleNatalLongitudes,type StarContact} from './astro/fixed-star-contacts';
+import {fixedStarChartContact,visibleDodecatemoriaLongitudes,visibleNatalLongitudes,type StarChartContact} from './astro/fixed-star-contacts';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -365,6 +365,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly fixedStarLongitudeOrb=signal(1);
   readonly fixedStarAxisOrb=signal(1);
   readonly fixedStarsContactsOnly=signal(false);
+  readonly fixedStarsIncludeDodecatemoria=signal(false);
   setFixedStarOrb(input:HTMLInputElement, kind:'longitude'|'axis'):void {
     const target=kind==='longitude' ? this.fixedStarLongitudeOrb : this.fixedStarAxisOrb;
     const value=input.valueAsNumber;
@@ -382,14 +383,17 @@ export class AppComponent implements OnInit, OnDestroy {
     const saved=this.fixedStarsSnapshot();
     return saved && saved.chart===this.chartResult() && saved.utcIso===this.chartUtc() ? saved.result : null;
   });
-  readonly fixedStarContacts=computed<Map<number,StarContact>>(()=>{
+  readonly fixedStarContacts=computed<Map<number,StarChartContact>>(()=>{
     const result=this.fixedStarsResult(),chart=this.chartResult(),houseId=this.selectedHouse();
     if(result?.kind!=='ready' || chart?.kind!=='ready') return new Map();
     const data=buildTemaRenderData(chart.chart,this.chartUtc());
     if(!data) return new Map();
-    const points=visibleNatalLongitudes(data,this.chartSettings().points);
+    const visible=this.chartSettings().points;
+    const points=visibleNatalLongitudes(data,visible);
+    const projected=this.fixedStarsIncludeDodecatemoria()
+      ? visibleDodecatemoriaLongitudes(data,visible,this.dodecatemoriaPoint()) : {};
     const house=houseId ? data.houses[houseId] ?? null : null;
-    return new Map(result.stars.map(star=>[star.id,fixedStarContact(star,points,house,
+    return new Map(result.stars.map(star=>[star.id,fixedStarChartContact(star,points,projected,house,
       this.fixedStarLongitudeOrb(),this.fixedStarAxisOrb())]));
   });
   readonly matchingFixedStars=computed(()=>{
@@ -399,7 +403,7 @@ export class AppComponent implements OnInit, OnDestroy {
     return result.stars.filter(star=>{
       const contact=contacts.get(star.id);
       return starWithinMagnitude(star,this.fixedStarMagnitudeLimit(),this.fixedStarsIncludeUnknownMagnitude()) &&
-        (!onlyContacts || (contact?.kind==='ready' && (contact.axis!==null || contact.conjunctions.length>0))) &&
+        (!onlyContacts || (contact?.kind==='ready' && (contact.axis!==null || contact.conjunctions.length>0 || contact.projectedConjunctions.length>0))) &&
         (star.name.toLocaleLowerCase().includes(query) || star.constellation?.toLocaleLowerCase().includes(query));
     });
   });
