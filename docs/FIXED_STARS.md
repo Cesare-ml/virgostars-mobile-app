@@ -14,9 +14,37 @@ chart archive; catalogue interpretations are validated but are not returned to
 the interface. The format and provenance of supplied data remain the user's
 responsibility. A missing or invalid catalogue is reported without fallback.
 
+The following is a fictional example of the Desktop-compatible UTF-8 JSON
+structure, not a real stellar catalogue:
+
+```json
+{
+  "schema": "virgostars-desktop-stars/1",
+  "provenance": "fictional example",
+  "stars": [{
+    "id": 1, "name": "Example Star", "magnitude": 2.0,
+    "epochTdbJd": 2451545.0, "raDeg": 40.0, "decDeg": 20.0,
+    "pmRaMasYear": 1.0, "pmDecMasYear": 1.0,
+    "parallaxMas": 10.0, "radialVelocityKmS": 0.0
+  }]
+}
+```
+
+For an approximate ecliptic entry, omit the six equatorial, motion, parallax
+and radial-velocity fields, and provide `approximateEcliptic` with numeric
+`longitudeDeg` and `latitudeDeg`, plus the reference `epochTdbJd`. Magnitude may
+be `null`; `constellation` is optional. The example is for format testing only.
+
 Positions with only approximate ecliptic input, or where solar deflection was
 omitted because of occultation, are marked approximate. The list displays at
-most 100 matches and reports omitted calculation results. Changing the chart or
+most 100 matches and reports omitted calculation results. It shows the sign,
+position within the sign and house in the selected natal house system. Expanded
+details retain the provider's ecliptic longitude and latitude, magnitude and
+true altitude; azimuth is displayed north through east, converted from the
+native south-through-west convention. Missing houses or horizon coordinates
+are shown as unavailable, not estimated. The optional maximum magnitude includes
+the boundary and has a separate switch for unknown values; filters last only for
+the current session. Changing the chart or
 successfully replacing calculation data invalidates the previous result.
 After replacing DE441, USNO or Chiron data, an open chart is marked as old and
 must be recalculated before calculating stars. Replacing just the star

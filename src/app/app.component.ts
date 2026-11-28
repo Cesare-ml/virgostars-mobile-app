@@ -30,6 +30,7 @@ import {pointGlyph,zodiacGlyph} from './astro/glyph-paths';
 import {SETTINGS_ENTRIES,filterSettings,type SettingsPage} from './settings-menu';
 import {fixedStars} from './native/fixed-stars';
 import type {FixedStarsResult} from './native/fixed-stars-contract';
+import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -357,6 +358,14 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   readonly fixedStarsBusy=signal(false);
   readonly fixedStarSearch=signal('');
+  readonly fixedStarMagnitudeLimit=signal<number|null>(null);
+  readonly fixedStarsIncludeUnknownMagnitude=signal(true);
+  setFixedStarMagnitude(input:HTMLInputElement):void {
+    if(input.value==='') {this.fixedStarMagnitudeLimit.set(null);return;}
+    const value=input.valueAsNumber;
+    if(Number.isFinite(value) && value>=-10 && value<=20) this.fixedStarMagnitudeLimit.set(value);
+    else input.value=this.fixedStarMagnitudeLimit()?.toString() ?? '';
+  }
   private readonly fixedStarsSnapshot=signal<{chart:ChartCalculationResult;utcIso:string;result:FixedStarsResult}|null>(null);
   readonly fixedStarsResult=computed(()=>{
     const saved=this.fixedStarsSnapshot();
@@ -365,7 +374,13 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly matchingFixedStars=computed(()=>{
     const result=this.fixedStarsResult(),query=this.fixedStarSearch().trim().toLocaleLowerCase();
     if(result?.kind!=='ready') return [];
-    return result.stars.filter(star=>star.name.toLocaleLowerCase().includes(query) || star.constellation?.toLocaleLowerCase().includes(query));
+    return result.stars.filter(star=>starWithinMagnitude(star,this.fixedStarMagnitudeLimit(),this.fixedStarsIncludeUnknownMagnitude()) &&
+      (star.name.toLocaleLowerCase().includes(query) || star.constellation?.toLocaleLowerCase().includes(query)));
+  });
+  readonly displayedFixedStars=computed(()=>{
+    const chart=this.chartResult(),house=this.selectedHouse();
+    const cusps=chart?.kind==='ready' ? chart.chart.houses.find(item=>item.id===house)?.cuspsDeg : undefined;
+    return this.matchingFixedStars().slice(0,100).map(star=>fixedStarDisplay(star,cusps));
   });
   async loadFixedStars():Promise<void> {
     this.pauseLiveSky();

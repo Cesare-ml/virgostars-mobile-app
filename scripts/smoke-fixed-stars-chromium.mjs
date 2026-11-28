@@ -50,7 +50,7 @@ try {
         if(globalThis.deferStars){globalThis.deferStars=false;await new Promise(resolve=>{globalThis.finishStars=resolve;});}
         if(!globalThis.starCatalogInstalled)return {protocolVersion:1,status:'catalog_missing',catalog:'none',unavailableCount:0,stars:[]};
         return {protocolVersion:1,status:'ok',catalog:'catalog',unavailableCount:0,stars:Array.from({length:120},(_,i)=>({
-          id:i+1,name:'Example '+i,longitudeDeg:i,latitudeDeg:1,magnitude:2,approximate:true,constellation:'Fixture',trueAltitudeDeg:null,azimuthSouthWestDeg:null}))};
+          id:i+1,name:'Example '+i,longitudeDeg:i,latitudeDeg:1,magnitude:i===119?null:i===118?2:i%3,approximate:true,constellation:'Fixture',trueAltitudeDeg:10,azimuthSouthWestDeg:270}))};
       }
       throw Error('unsupported fixture command');
     }};
@@ -76,6 +76,21 @@ try {
   await stars.getByLabel('Cerca stella o costellazione').fill('Example 119');
   assert.equal(await stars.locator('li').count(),1);
   assert.match(await stars.locator('li').innerText(),/Example 119/);
+  const magnitude=stars.getByLabel('Magnitudine massima (vuoto: tutte)');
+  const unknown=stars.getByLabel('Includi magnitudine sconosciuta');
+  await magnitude.fill('1');await magnitude.blur();
+  assert.match(await stars.locator('li').innerText(),/Example 119/);
+  await unknown.uncheck();
+  assert.match(await stars.locator('li').innerText(),/Nessuna stella disponibile/);
+  await unknown.check();
+  await stars.getByLabel('Cerca stella o costellazione').fill('Example 118');
+  assert.match(await stars.locator('li').innerText(),/Nessuna stella disponibile/);
+  await magnitude.fill('2');await magnitude.blur();
+  await stars.locator('summary').click();
+  assert.match(await stars.locator('li').innerText(),/Magnitudine\s+2/);
+  assert.match(await stars.locator('li').innerText(),/Azimut \(nord verso est\)\s+90\.0000°/);
+  await magnitude.fill('');await magnitude.blur();
+  await stars.getByLabel('Cerca stella o costellazione').fill('Example 119');
   await page.evaluate(()=>{globalThis.failStarImport=true;});
   await input.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('bad')});
   await stars.getByText('Importazione non riuscita: il catalogo precedente è conservato.').waitFor();
@@ -154,5 +169,5 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await stars.locator('li').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Synthetic fixed-star import and ephemeris refresh smoke passed, including failed refresh, comparison gating and stale results.');
+  console.log('Synthetic fixed-star filtering, position details, import and ephemeris refresh smoke passed.');
 } finally {await browser.close();}
