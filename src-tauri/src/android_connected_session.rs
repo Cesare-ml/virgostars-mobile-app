@@ -114,6 +114,10 @@ fn check<T: SessionTransport>(
     expires: Instant,
     now: &impl Fn() -> Instant,
 ) -> Result<String, SessionError> {
+    // Android's current isolated staging contract authorizes read only.
+    if scope != TokenScope::Read {
+        return Err(SessionError::Invalid);
+    }
     if now() >= expires {
         return Err(SessionError::Expired);
     }
@@ -213,9 +217,8 @@ mod tests {
             TokenScope::ReadAndChartWrite,
             now + Duration::from_secs(60),
         );
-        let write = verify(&write_client, write_grant, || now)
-            .unwrap_or_else(|_| panic!("write session rejected"));
-        assert!(write.scope() == TokenScope::ReadAndChartWrite);
+        assert!(matches!(verify(&write_client, write_grant, || now),Err(SessionError::Invalid)));
+        assert_eq!(write_client.calls.get(),0);
     }
     #[test]
     fn altered_scope_profile_status_or_schema_are_rejected() {

@@ -87,7 +87,8 @@ after the application and release gates are ready.
   `src-tauri/tauri.android-account-experimental.conf.json` enable a bounded,
   explicitly permissioned native account command and a read-only account list
   in the archive. The default build registers no account command and hides the
-  section. This test build requests only read scope, keeps the access credential
+  section. This test build requests only read scope and rejects a token or
+  verified session carrying a broader scope; it keeps the access credential
   in native memory and uses a separate encrypted cache; it does not persist a
   refresh token, import into the local editable archive, open remote charts or
   synchronize edits and deletions. The account list is cleared on backgrounding

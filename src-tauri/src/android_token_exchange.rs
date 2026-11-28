@@ -163,7 +163,6 @@ pub(crate) fn exchange<T: TokenTransport>(
     }
     let scope = match payload.scope.as_str() {
         "chart_sync:read" => TokenScope::Read,
-        "chart_sync:read chart_sync:charts:write" => TokenScope::ReadAndChartWrite,
         _ => return Err(ExchangeError::Invalid),
     };
     let expires = now
@@ -262,10 +261,10 @@ mod tests {
     #[test]
     fn exact_android_form_returns_only_an_unverified_native_grant() {
         let now = Instant::now();
-        let client = fake("chart_sync:read chart_sync:charts:write");
+        let client = fake("chart_sync:read");
         let grant = exchange(&client, approved(), now)
             .unwrap_or_else(|_| panic!("valid exchange rejected"));
-        assert!(grant.scope() == TokenScope::ReadAndChartWrite);
+        assert!(grant.scope() == TokenScope::Read);
         assert_eq!(grant.remaining_seconds(now), 900);
         assert!(plausible_bearer(grant.bearer()));
         assert_eq!(client.calls.get(), 1);
@@ -303,6 +302,7 @@ mod tests {
         ));
         client.content_type = "application/json";
         for scope in [
+            "chart_sync:read chart_sync:charts:write",
             "chart_sync:read chart_sync:notes",
             "chart_sync:read chart_sync:groups:write",
             "admin",
