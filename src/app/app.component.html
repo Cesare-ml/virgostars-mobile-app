@@ -74,6 +74,15 @@
               @if (showWheelDodecatemoria()) { <label>{{ locale() === 'it' ? 'Dodecatemorio da mostrare' : 'Dodecatemorion to display' }} <select [disabled]="effectiveMode() === 'synastry'" [value]="dodecatemoriaPoint()" (change)="selectDodecatemoriaPoint($any($event.target).value)"><option value="tutti" [selected]="dodecatemoriaPoint() === 'tutti'">{{ locale() === 'it' ? 'Tutti i pianeti visibili' : 'All visible planets' }}</option>@for (point of availableDodecatemoriaPoints(); track point) { <option [value]="point" [selected]="dodecatemoriaPoint() === point">{{ pointLabel(point,locale()) }}</option> }</select></label> }
               @if (showWheelDodecatemoria() && effectiveMode() === 'synastry') { <p role="status">{{ locale() === 'it' ? 'Dodecatemori sospesi durante la sinastria.' : 'Dodecatemoria paused during synastry.' }}</p> }
             </section>
+            <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Kleroi nel grafico' : 'Kleroi on chart'">
+              <button type="button" class="secondary" [disabled]="mode() !== 'natal' || chartDataOutdated()" [attr.aria-pressed]="showWheelKleroi() && mode() === 'natal' && !chartDataOutdated()" (click)="showWheelKleroi.set(!showWheelKleroi())">{{ showWheelKleroi() ? (locale() === 'it' ? 'Nascondi kleroi dal grafico' : 'Hide kleroi from chart') : (locale() === 'it' ? 'Mostra kleroi nel grafico' : 'Show kleroi on chart') }}</button>
+              @if (showWheelKleroi() && mode() === 'natal' && !chartDataOutdated()) {
+                <label>{{ locale() === 'it' ? 'Kleroi da mostrare' : 'Kleroi to display' }} <select [value]="wheelKleroiFilter()" (change)="setWheelKleroiFilter($any($event.target).value)"><option value="all">{{ locale() === 'it' ? 'Tutti' : 'All' }}</option><option value="principal">{{ locale() === 'it' ? 'Principali' : 'Principal' }}</option><option value="planetary">{{ locale() === 'it' ? 'Planetari' : 'Planetary' }}</option></select></label>
+                <p>{{ locale() === 'it' ? 'Metodo sperimentale Studio. Le sorti senza dati non sono mostrate.' : 'Experimental Studio method. Lots without data are omitted.' }}</p>
+                @if (!wheelKleroi().length) { <p role="status">{{ locale() === 'it' ? 'Nessun kleros disponibile per questo gruppo.' : 'No kleros available in this group.' }}</p> }
+              }
+              @if (showWheelKleroi() && (mode() !== 'natal' || chartDataOutdated())) { <p role="status">{{ locale() === 'it' ? 'Kleroi sospesi: usa un tema aggiornato senza confronto.' : 'Kleroi paused: use an up-to-date chart without comparison.' }}</p> }
+            </section>
             <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Confronta temi' : 'Compare charts'">
               <h2>{{ locale() === 'it' ? 'Confronta temi' : 'Compare charts' }}</h2>
               <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'natal'" (click)="setMode('natal')">{{ locale() === 'it' ? 'Tema' : 'Chart' }}</button>
@@ -96,7 +105,7 @@
             </section>
           }
           @if (effectiveMode() !== 'synastry' || effectiveHouse()) {
-          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [fixedStars]="fixedStarsForWheel()" [dodecatemoria]="showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
+          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [fixedStars]="fixedStarsForWheel()" [dodecatemoria]="showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" [kleroi]="wheelKleroi()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
             <section sky-controls class="sky-navigation" [attr.aria-label]="locale() === 'it' ? 'Navigazione nel tempo' : 'Time navigation'">
               <div class="sky-current-time" aria-live="polite">{{ navigationTime() }}</div>
               <div class="sky-stepper">

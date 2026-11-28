@@ -19,7 +19,7 @@ After an ephemeris-data replacement, an already open chart keeps its previous po
 
 The experimental Tools panel can import a user-supplied Desktop-compatible fixed-star catalogue and calculate a searchable list for the current chart. The list shows position details and Studio-profile natal conjunction and axis contacts, with separate orb controls, an optional contact filter and optional dodecatemoria conjunctions. The natal wheel can display up to the first 32 matching stars. No catalogue is bundled; the legacy axis convention has limitations for circumpolar stars. [Format and limitations](docs/FIXED_STARS.md).
 
-Tools also offers an experimental list of Studio-compatible kleroi and Arabic parts. The day/night choice uses Studio's Sun/Ascendant longitude convention; formulas requiring a preceding new moon appear after its optional local calculation succeeds. [Methods and limitations](docs/LOTS.md).
+Tools also offers an experimental list of Studio-compatible kleroi and Arabic parts, and the natal wheel can optionally show the available kleroi by group. The day/night choice uses Studio's Sun/Ascendant longitude convention; formulas requiring a preceding new moon appear after its optional local calculation succeeds. [Methods and limitations](docs/LOTS.md).
 
 On the chart, use the zoom controls to enlarge the wheel up to 300%, then scroll in either direction to explore it. Fit returns to the full wheel; planet selection remains available while zoomed.
 

@@ -1,11 +1,21 @@
-# Kleroi and Arabic parts — experimental mobile list
+# Kleroi and Arabic parts — experimental mobile integration
 
 The Tools panel displays the available kleroi and Regolo essential or Abu
 Mashar parts for the current calculated chart and selected house system. The
 list uses the shared `astrological-functions` Studio compatibility methods and
 shows zodiac position and house where available. Formula names and descriptions
-are currently those supplied by the Italian Regolo compatibility data. This is
-a list, not yet a kleroi or Arabic-parts wheel overlay.
+are currently those supplied by the Italian Regolo compatibility data.
+
+The natal wheel can optionally show the available kleroi using the shared
+renderer’s Studio mode, with all, principal (Tyche, Daimon, Basis, Ananke) or
+planetary filters. It receives the existing calculated positions rather than
+recomputing them; missing lots are omitted. Enabled aspect lines use the
+renderer’s default lot orbs and the user's aspect settings. The overlay is
+paused when a comparison is selected, in latitude view, and while the displayed
+chart predates replaced ephemeris data. The setting is in memory only. The
+open-font CI preview uses letter abbreviations (Ty, Da, Ba, An, Er, He, To,
+Ni, Ne), not the original VirgoStars artwork. Arabic-part overlays are not yet
+implemented.
 
 The input chart requires an explicit instant, Ascendant and Sun/Moon positions;
 the existing local archive and temporary chart flows require an instant, while
