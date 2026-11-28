@@ -36,3 +36,9 @@ test('night sect reaches the night Regolo rule without changing the chart facts'
   assert.equal(x.kleroi.find(p=>p.name==='Daimon').longitude,30);
   assert.equal(x.parts.houses[9].find(p=>p.name==='compravendita').longitude,330);
 });
+test('new-moon-dependent formulas appear only when the longitude is supplied',()=>{
+  const x=chartLots(data,'placido',true,285);
+  assert.equal(x.parts.houses[3].some(p=>p.name==='esito'),true);
+  assert.equal(x.parts.houses[7].some(p=>p.name==='tempo della morte'),true);
+  assert.equal(chartLots(data,'placido',true).parts.houses[3].some(p=>p.name==='esito'),false);
+});

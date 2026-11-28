@@ -418,6 +418,10 @@ impl Engine {
     }
 
     fn luminary(&mut self, body: Luminary, jd_ut: f64) -> Result<f64, ProviderError> {
+        self.luminary_sample(body,jd_ut).map(|sample|sample.0)
+    }
+
+    fn luminary_sample(&mut self, body: Luminary, jd_ut: f64) -> Result<(f64,f64), ProviderError> {
         let (tdb, _) = self.to_tdb(jd_ut)?;
         let target = match body {
             Luminary::Sun => Body::Sun,
@@ -425,9 +429,30 @@ impl Engine {
         };
         let rows = geocentric_apparent_six_fields_many_with_options(&mut self.ephemeris, &[target], tdb, ApparentOptions::default())
             .map_err(|_| ProviderError)?;
-        let longitude = rows.first().ok_or(ProviderError)?.fields.longitude_deg;
-        longitude.is_finite().then(|| longitude.rem_euclid(360.0)).ok_or(ProviderError)
+        let fields = &rows.first().ok_or(ProviderError)?.fields;
+        fields.longitude_deg.is_finite().then(|| (fields.longitude_deg.rem_euclid(360.0),fields.longitude_speed_deg_per_tdb_day)).ok_or(ProviderError)
     }
+}
+
+/// Keep one engine lock for the whole search so imported ephemerides cannot be mixed.
+pub(crate) fn previous_new_moon(julian_day_ut:f64)->crate::previous_new_moon::Response {
+    use std::cell::RefCell;
+    use virgostars_events_core::{BodyId,TimestampMicros};
+    use virgostars_events_generator::{LongitudeProvider,LongitudeSample};
+    struct Samples<'a>(RefCell<&'a mut Engine>);
+    impl LongitudeProvider for Samples<'_> {
+        fn sample(&self,body:&BodyId,at:TimestampMicros)->Result<LongitudeSample,String> {
+            let target=match body.as_str() {"Sun"=>Luminary::Sun,"Moon"=>Luminary::Moon,_=>return Err("unsupported body".into())};
+            // POSIX UTC is treated as UT1 consistently with the existing mobile provider.
+            let jd=2_440_587.5+at.as_i64() as f64/86_400_000_000.0;
+            let (longitude,speed)=self.0.try_borrow_mut().map_err(|_|"provider unavailable")?
+                .luminary_sample(target,jd).map_err(|_|"provider unavailable")?;
+            if !speed.is_finite() {return Err("rate unavailable".into())}
+            Ok(LongitudeSample {longitude_degrees:longitude,longitude_speed_degrees_per_day:speed})
+        }
+    }
+    with_engine(|engine|crate::previous_new_moon::search(&Samples(RefCell::new(engine)),julian_day_ut))
+        .unwrap_or_else(||crate::previous_new_moon::failure("provider_unavailable"))
 }
 
 pub struct VirgoStarsEphemeris;
