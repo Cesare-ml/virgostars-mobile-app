@@ -73,7 +73,7 @@ function motion(a:Point,b:Point,definition:AspectDefinition,allowed:number,mode:
 
 /** Geometry delegates to shared astrological-functions; pairing and orb policy match the desktop table. */
 export function aspectTable(first: TemaRenderData, second: TemaRenderData | null, settings: ChartSettings,
-  definitions: readonly AspectDefinition[], direction: 'A_TO_B' | 'SKY_TO_NATAL' = 'A_TO_B', context?:AspectMotionContext, targetContext?:AspectMotionContext): AspectTableRow[] {
+  definitions: readonly AspectDefinition[], direction: 'A_TO_B' | 'B_TO_A' | 'SKY_TO_NATAL' = 'A_TO_B', context?:AspectMotionContext, targetContext?:AspectMotionContext): AspectTableRow[] {
   const from = points(first, settings, context), to = second ? points(second, settings, targetContext) : from;
   const motionReady=compatible(first,context) && (!second || (direction==='SKY_TO_NATAL' && compatible(second,targetContext)));
   const rows: AspectTableRow[] = [];

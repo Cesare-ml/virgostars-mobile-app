@@ -60,7 +60,28 @@
           </section>
           }
           @if (chartPanel() === 'chart' || chartPanel() === 'latitude') {
-          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="selectedHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
+          @if (chartPanel() === 'chart') {
+            <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Confronta temi' : 'Compare charts'">
+              <h2>{{ locale() === 'it' ? 'Confronta temi' : 'Compare charts' }}</h2>
+              <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'natal'" (click)="setMode('natal')">{{ locale() === 'it' ? 'Tema' : 'Chart' }}</button>
+              <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
+              <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
+              @if (mode() === 'transits' || mode() === 'synastry') {
+                @if (mode() === 'transits') { <button type="button" class="secondary" [disabled]="overlayBusy() || calculating()" (click)="currentSky()">{{ locale() === 'it' ? 'Usa cielo attuale' : 'Use current sky' }}</button> }
+                @if (archiveState(); as archive) {
+                  @if (archive.kind === 'ready') {
+                    <label>{{ locale() === 'it' ? 'Tema di confronto salvato' : 'Saved comparison chart' }} <select [disabled]="overlayBusy() || calculating()" [value]="archivedOverlayId()" (change)="selectArchivedOverlay($any($event.target).value)"><option value="">{{ locale() === 'it' ? 'Seleziona un tema' : 'Select a chart' }}</option>@for (chart of archive.charts; track chart.id) { <option [value]="chart.id">{{ chart.name }}</option> }</select></label>
+                  } @else { <p>{{ archiveMessage(archive.kind) }}</p> }
+                }
+                @if (overlay(); as compared) { <p>{{ locale() === 'it' ? 'Confronto' : 'Comparison' }}: {{ compared.name }} · {{ compared.utcIso }}</p> }
+                @else { <p>{{ locale() === 'it' ? 'Seleziona un tema di confronto.' : 'Select a comparison chart.' }}</p> }
+                @if (mode() === 'synastry' && overlay() && effectiveHouse() && effectiveHouse() !== selectedHouse()) { <p role="status">{{ locale() === 'it' ? 'Sistema comune usato per la sinastria' : 'Common house system used for synastry' }}: {{ effectiveHouse() }}</p> }
+                @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Calcolo del confronto non disponibile.' : 'Comparison calculation unavailable.' }}</p> }
+              }
+            </section>
+          }
+          @if (effectiveMode() !== 'synastry' || effectiveHouse()) {
+          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
             <section sky-controls class="sky-navigation" [attr.aria-label]="locale() === 'it' ? 'Navigazione nel tempo' : 'Time navigation'">
               <div class="sky-current-time" aria-live="polite">{{ navigationTime() }}</div>
               <div class="sky-stepper">
@@ -85,17 +106,30 @@
               }
             </section>
           </vs-chart-wheel>
+          } @else { <p role="alert">{{ locale() === 'it' ? 'I due temi non hanno un sistema di case comune: il grafico di sinastria non è disponibile.' : 'The two charts have no common house system: the synastry wheel is unavailable.' }}</p> }
           @if (chartPanel() === 'latitude') { <p>{{ locale() === 'it' ? 'I corpi con latitudine esattamente zero non sono disegnati.' : 'Bodies at exactly zero latitude are not drawn.' }}</p> }
           }
           @if (chartPanel() === 'aspects') {
           <section class="settings-card aspect-table">
             <h2>{{ locale() === 'it' ? 'Aspetti' : 'Aspects' }}</h2>
+            @if (effectiveMode() === 'synastry') {
+              <div role="group" [attr.aria-label]="locale() === 'it' ? 'Direzione della sinastria' : 'Synastry direction'">
+                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'A_TO_B'" (click)="synastryDirection.set('A_TO_B')">{{ locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison' }}</button>
+                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'B_TO_A'" (click)="synastryDirection.set('B_TO_A')">{{ locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart' }}</button>
+              </div>
+              <p>{{ locale() === 'it' ? 'La direzione si applica alla lista degli aspetti; il tema e il confronto mantengono la posizione sulla ruota.' : 'The direction applies to the aspect list; the chart and comparison keep their positions on the wheel.' }}</p>
+            }
             @if (!chartSettings().showAspects) { <p>{{ locale() === 'it' ? 'Le linee degli aspetti sono nascoste nel grafico.' : 'Aspect lines are hidden on the chart.' }}</p> }
             <details class="natal-aspects" open>
               <summary><h3>{{ locale() === 'it' ? 'Aspetti del tema' : 'Chart aspects' }} ({{ natalAspectRows().length }})</h3></summary>
               @if (!natalAspectRows().length) { <p>{{ locale() === 'it' ? 'Nessun aspetto con le impostazioni attuali.' : 'No aspects with the current settings.' }}</p> }
               <ul class="aspect-rows">@for (row of natalAspectRows(); track $index) { <li><span class="aspect-glyph" aria-hidden="true">{{ aspectSymbol(row.aspect) }}</span><span class="aspect-pair"><img class="celestial-glyph" [src]="pointGlyph(row.from)" [alt]="pointLabel(row.from, locale())"> → <img class="celestial-glyph" [src]="pointGlyph(row.to)" [alt]="pointLabel(row.to, locale())"><small>{{ aspectLabel(row.aspect, locale()) }}</small></span><span class="aspect-value">{{ formatOrb(row.orb) }} @if (row.trend) { <abbr [attr.title]="row.trend === 'applying' ? (locale() === 'it' ? 'Applicante' : 'Applying') : (locale() === 'it' ? 'Separante' : 'Separating')">{{ row.trend === 'applying' ? 'A' : 'S' }}</abbr> }</span></li> }</ul>
             </details>
+            @if (effectiveMode() === 'transits' || effectiveMode() === 'synastry') {
+              <details open class="comparison-aspects"><summary><h3>{{ effectiveMode() === 'transits' ? (locale() === 'it' ? 'Transiti → tema' : 'Transits → chart') : (synastryDirection() === 'A_TO_B' ? (locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison') : (locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart')) }} ({{ comparisonAspectRows().length }})</h3></summary>
+                <ul class="aspect-rows">@for (row of comparisonAspectRows(); track $index) { <li><span class="aspect-glyph" aria-hidden="true">{{ aspectSymbol(row.aspect) }}</span><span class="aspect-pair"><img class="celestial-glyph" [src]="pointGlyph(row.from)" [alt]="pointLabel(row.from, locale())"> → <img class="celestial-glyph" [src]="pointGlyph(row.to)" [alt]="pointLabel(row.to, locale())"><small>{{ aspectLabel(row.aspect, locale()) }}</small></span><span class="aspect-value">{{ formatOrb(row.orb) }} @if (row.trend) { <abbr [attr.title]="row.trend === 'applying' ? (locale() === 'it' ? 'Applicante' : 'Applying') : (locale() === 'it' ? 'Separante' : 'Separating')">{{ row.trend === 'applying' ? 'A' : 'S' }}</abbr> }</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessun aspetto con le impostazioni attuali.' : 'No aspects with the current settings.' }}</li> }</ul>
+              </details>
+            }
           </section>
           }
           @if (chartPanel() === 'tools') {
@@ -128,6 +162,18 @@
             }</ul>
             <p>{{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }}: @if (result.chart.unavailableBodies.length) { @for (id of result.chart.unavailableBodies; track id) { <img class="celestial-glyph" [src]="pointGlyph(id)" [alt]="pointLabel(id, locale())"> } } @else { — }</p>
           </section>
+          }
+          @if (chartPanel() === 'planets' && effectiveMode() === 'synastry') {
+            <section class="settings-card"><h2>{{ locale() === 'it' ? 'Pianeti nelle case di sinastria' : 'Planets in synastry houses' }}</h2>
+              <div role="group" [attr.aria-label]="locale() === 'it' ? 'Direzione dei pianeti nelle case' : 'House placement direction'">
+                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'A_TO_B'" (click)="synastryDirection.set('A_TO_B')">{{ locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison' }}</button>
+                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'B_TO_A'" (click)="synastryDirection.set('B_TO_A')">{{ locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart' }}</button>
+              </div>
+              @if (effectiveHouse(); as house) {
+                <p>{{ synastryDirection() === 'A_TO_B' ? (locale() === 'it' ? 'Pianeti del tema nelle case del confronto' : 'Chart planets in comparison houses') : (locale() === 'it' ? 'Pianeti del confronto nelle case del tema' : 'Comparison planets in chart houses') }} · {{ house }}</p>
+                <ul>@for (row of synastryHouseRows(); track row.name) { <li>{{ pointLabel(row.name,locale()) }} · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ row.house ?? '—' }}</li> } @empty { <li>{{ locale() === 'it' ? 'Nessun punto visibile disponibile.' : 'No visible points available.' }}</li> }</ul>
+              } @else { <p role="status">{{ locale() === 'it' ? 'Nessun sistema di case comune disponibile.' : 'No common house system available.' }}</p> }
+            </section>
           }
           @if (chartPanel() === 'elements') {
             <section class="settings-card elements-card"><h2>{{ locale() === 'it' ? 'Elementi' : 'Elements' }}</h2>
