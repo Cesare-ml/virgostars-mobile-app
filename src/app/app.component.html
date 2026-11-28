@@ -5,7 +5,7 @@
       <div class="brand-text">Virgo<span>Stars</span><small>MOBILE</small></div>
     </div>
     @if (tab() === 'chart' && chartResult()?.kind === 'ready') {
-      <button class="sky-status" type="button" [disabled]="calculating() || overlayBusy()" (click)="openCurrentSky()" [attr.aria-label]="!chartIsSky() ? (locale() === 'it' ? 'Torna al cielo in tempo reale' : 'Return to live sky') : liveSky() ? (locale() === 'it' ? 'Cielo in tempo reale: metti in pausa' : 'Live sky: pause') : (locale() === 'it' ? 'Cielo in pausa: riprendi' : 'Sky paused: resume')"><span class="sky-indicator" [class.live]="chartIsSky() && liveSky()" aria-hidden="true"></span>{{ locale() === 'it' ? 'Cielo' : 'Sky' }}</button>
+      <button class="sky-status" type="button" [disabled]="calculating() || overlayBusy() || ephemerisBusy()" (click)="openCurrentSky()" [attr.aria-label]="!chartIsSky() ? (locale() === 'it' ? 'Torna al cielo in tempo reale' : 'Return to live sky') : liveSky() ? (locale() === 'it' ? 'Cielo in tempo reale: metti in pausa' : 'Live sky: pause') : (locale() === 'it' ? 'Cielo in pausa: riprendi' : 'Sky paused: resume')"><span class="sky-indicator" [class.live]="chartIsSky() && liveSky()" aria-hidden="true"></span>{{ locale() === 'it' ? 'Cielo' : 'Sky' }}</button>
     }
   </header>
 
@@ -22,13 +22,20 @@
       @if (chartResult()?.kind === 'ready') {
         <nav class="chart-menu" [attr.aria-label]="locale() === 'it' ? 'Sezioni della carta' : 'Chart sections'">
           @for (item of [{id:'chart',it:'Grafico',en:'Chart'},{id:'latitude',it:'Latitudini',en:'Latitudes'},{id:'planets',it:'Pianeti',en:'Planets'},{id:'aspects',it:'Aspetti',en:'Aspects'},{id:'elements',it:'Elementi',en:'Elements'},{id:'tools',it:'Strumenti',en:'Tools'}]; track item.id) {
-            <button type="button" [class.active]="chartPanel() === item.id" [attr.aria-current]="chartPanel() === item.id ? 'page' : null" (click)="setChartPanel($any(item.id))">{{ locale() === 'it' ? item.it : item.en }}</button>
+            <button type="button" [disabled]="ephemerisBusy()" [class.active]="chartPanel() === item.id" [attr.aria-current]="chartPanel() === item.id ? 'page' : null" (click)="setChartPanel($any(item.id))">{{ locale() === 'it' ? item.it : item.en }}</button>
           }
         </nav>
       }
       @if (calculating() && chartResult()?.kind !== 'ready') { <p role="status">{{ locale() === 'it' ? 'Calcolo in corso…' : 'Calculating…' }}</p> }
       @if (chartResult(); as result) {
         @if (result.kind === 'ready') {
+          @if (chartDataOutdated()) {
+            <section class="settings-card" role="status">
+              <p>{{ locale() === 'it' ? 'I dati delle effemeridi sono cambiati: questo tema mostra i risultati precedenti. Ricalcolalo prima di confrontarlo o calcolare le stelle.' : 'Ephemeris data changed: this chart shows earlier results. Recalculate it before comparisons or fixed-star calculations.' }}</p>
+              <button type="button" class="secondary" [disabled]="ephemerisImportBlocked()" (click)="refreshCurrentChart()">{{ locale() === 'it' ? 'Ricalcola questo tema' : 'Recalculate this chart' }}</button>
+              @if (refreshChartError()) { <p role="alert">{{ locale() === 'it' ? 'Ricalcolo non disponibile: il tema precedente è conservato.' : 'Recalculation unavailable: the previous chart was kept.' }}</p> }
+            </section>
+          }
           @if (chartPanel() === 'tools') {
           <section class="settings-card chart-utilities">
             <h2>{{ locale() === 'it' ? 'Luogo ed elettiva' : 'Location and election' }}</h2>
@@ -69,8 +76,8 @@
             <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Confronta temi' : 'Compare charts'">
               <h2>{{ locale() === 'it' ? 'Confronta temi' : 'Compare charts' }}</h2>
               <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'natal'" (click)="setMode('natal')">{{ locale() === 'it' ? 'Tema' : 'Chart' }}</button>
-              <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
-              <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
+              <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
+              <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
               @if (mode() === 'transits' || mode() === 'synastry') {
                 @if (mode() === 'transits') { <button type="button" class="secondary" [disabled]="overlayBusy() || calculating()" (click)="currentSky()">{{ locale() === 'it' ? 'Usa cielo attuale' : 'Use current sky' }}</button> }
                 @if (archiveState(); as archive) {
@@ -141,10 +148,10 @@
           <section class="settings-card fixed-stars">
             <h2>{{ locale() === 'it' ? 'Stelle fisse' : 'Fixed stars' }}</h2>
             <p>{{ locale() === 'it' ? 'Importa un catalogo compatibile con Studio: nessun catalogo è incluso. Il grafico e i contatti stellari saranno aggiunti in seguito.' : 'Import a Studio-compatible catalog: no catalog is included. Chart markers and stellar contacts will be added later.' }}</p>
-            <label>{{ locale() === 'it' ? 'Catalogo stelle (JSON)' : 'Star catalog (JSON)' }} <input type="file" accept=".json,application/json" [disabled]="ephemerisBusy() || fixedStarsBusy()" (change)="selectEphemeris($event,'stars')"></label>
+            <label>{{ locale() === 'it' ? 'Catalogo stelle (JSON)' : 'Star catalog (JSON)' }} <input type="file" accept=".json,application/json" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event,'stars')"></label>
             @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress><button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
             @if (starImportResult(); as outcome) { <p role="status">{{ outcome === 'imported' ? (locale() === 'it' ? 'Catalogo installato. Calcola le stelle.' : 'Catalog installed. Calculate the stars.') : outcome === 'cancelled' ? (locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.') : (locale() === 'it' ? 'Importazione non riuscita: il catalogo precedente è conservato.' : 'Import failed: the previous catalog was retained.') }}</p> }
-            <button type="button" class="secondary" [disabled]="fixedStarsBusy() || ephemerisBusy()" (click)="loadFixedStars()">{{ locale() === 'it' ? 'Calcola stelle del tema' : 'Calculate chart stars' }}</button>
+            <button type="button" class="secondary" [disabled]="fixedStarsBusy() || ephemerisBusy() || chartDataOutdated()" (click)="loadFixedStars()">{{ locale() === 'it' ? 'Calcola stelle del tema' : 'Calculate chart stars' }}</button>
             @if (fixedStarsBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo stelle…' : 'Calculating stars…' }}</p> }
             @if (fixedStarsResult(); as stars) {
               @if (stars.kind === 'ready') {
@@ -288,7 +295,7 @@
       </section>
     } @else {
       @if (settingsPage(); as page) {
-        <section class="section-head settings-heading"><button class="back-button" type="button" (click)="settingsPage.set(null)">‹ {{ locale() === 'it' ? 'Opzioni' : 'Settings' }}</button><h1>{{ settingTitle(page) }}</h1></section>
+        <section class="section-head settings-heading"><button class="back-button" type="button" [disabled]="ephemerisBusy()" (click)="settingsPage.set(null)">‹ {{ locale() === 'it' ? 'Opzioni' : 'Settings' }}</button><h1>{{ settingTitle(page) }}</h1></section>
         @if (page === 'appearance') {
           <section class="settings-card option-detail">
             <label><input type="radio" name="theme" [checked]="theme() === 'light'" [disabled]="!preferencesReady()" (change)="setTheme('light')"> {{ locale() === 'it' ? 'Chiaro' : 'Light' }}</label>
@@ -321,14 +328,14 @@
               @if (page === 'de441') {
           <p role="status">{{ data.available ? (locale() === 'it' ? 'Motore disponibile' : 'Engine available') : (locale() === 'it' ? 'Motore non disponibile' : 'Engine unavailable') }}@if (data.installedBytes) { · {{ (data.installedBytes / 1048576).toFixed(1) }} MB }</p>
           @if (data.startJulianDayTdb !== null && data.endJulianDayTdb !== null) { <p>{{ locale() === 'it' ? 'Intervallo del file (TDB)' : 'File coverage (TDB)' }}: {{ coverageDate(data.startJulianDayTdb) }} – {{ coverageDate(data.endJulianDayTdb) }}. {{ locale() === 'it' ? 'Il modello temporale può ridurre questo intervallo.' : 'The time model may narrow this range.' }}</p> }
-          <label>{{ data.installedBytes ? (locale() === 'it' ? 'Aggiorna file DE441' : 'Update DE441 file') : (locale() === 'it' ? 'Importa file DE441' : 'Import DE441 file') }} <input type="file" [disabled]="ephemerisBusy() || fixedStarsBusy()" (change)="selectEphemeris($event)"></label>
+          <label>{{ data.installedBytes ? (locale() === 'it' ? 'Aggiorna file DE441' : 'Update DE441 file') : (locale() === 'it' ? 'Importa file DE441' : 'Import DE441 file') }} <input type="file" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event)"></label>
               } @else if (page === 'usno') {
           <p>{{ locale() === 'it' ? 'Seleziona insieme deltat.data e historic_deltat.data; aggiungi deltat.preds per includere le previsioni. Ogni file può pesare al massimo 4 MiB. Per aggiornare, seleziona nuovamente il gruppo completo.' : 'Select deltat.data and historic_deltat.data together; add deltat.preds to include predictions. Each file is limited to 4 MiB. To update, select the complete set again.' }}</p>
           @if (data.usno; as usno) { <p>{{ locale() === 'it' ? 'Tabelle installate' : 'Tables installed' }}: {{ coverageDate(usno.startJulianDayUt) }} – {{ coverageDate(usno.endJulianDayUt) }} · {{ usno.predictions ? (locale() === 'it' ? 'previsioni incluse' : 'predictions included') : (locale() === 'it' ? 'senza previsioni' : 'no predictions') }}. {{ locale() === 'it' ? 'Il calcolo è disponibile dal 1900 e nei limiti del file DE441.' : 'Calculation is supported from 1900 and within the DE441 file coverage.' }}</p> } @else { <p>{{ locale() === 'it' ? 'Nessun gruppo USNO importato.' : 'No USNO set imported.' }}</p> }
-          <label>{{ data.usno ? (locale() === 'it' ? 'Aggiorna tabelle USNO' : 'Update USNO tables') : (locale() === 'it' ? 'Importa tabelle USNO' : 'Import USNO tables') }} <input type="file" multiple [disabled]="ephemerisBusy() || fixedStarsBusy()" (change)="selectEphemeris($event, 'usno')"></label>
+          <label>{{ data.usno ? (locale() === 'it' ? 'Aggiorna tabelle USNO' : 'Update USNO tables') : (locale() === 'it' ? 'Importa tabelle USNO' : 'Import USNO tables') }} <input type="file" multiple [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event, 'usno')"></label>
               } @else {
           @if (data.chiron; as chiron) { <p>{{ locale() === 'it' ? 'File installato (TDB)' : 'File installed (TDB)' }}: {{ coverageDate(chiron.startJulianDayTdb) }} – {{ coverageDate(chiron.endJulianDayTdb) }}</p> } @else { <p>{{ locale() === 'it' ? 'Nessun file Chirone importato.' : 'No Chiron file imported.' }}</p> }
-          <label>{{ data.chiron ? (locale() === 'it' ? 'Aggiorna file Chirone' : 'Update Chiron file') : (locale() === 'it' ? 'Importa file Chirone' : 'Import Chiron file') }} <input type="file" [disabled]="ephemerisBusy() || fixedStarsBusy()" (change)="selectEphemeris($event, 'chiron')"></label>
+          <label>{{ data.chiron ? (locale() === 'it' ? 'Aggiorna file Chirone' : 'Update Chiron file') : (locale() === 'it' ? 'Importa file Chirone' : 'Import Chiron file') }} <input type="file" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event, 'chiron')"></label>
               }
           @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress> <button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
           @if (ephemerisResult(); as result) { <p role="status">@switch (result) {
@@ -352,7 +359,7 @@
 
   <nav class="bottom-nav" aria-label="Navigation">
     @for (item of navTabs; track item) {
-      <button type="button" (click)="navigate(item)" [class.active]="tab() === item || (tab() === 'new-chart' && item === 'archive')" [attr.aria-current]="tab() === item || (tab() === 'new-chart' && item === 'archive') ? 'page' : null">
+      <button type="button" [disabled]="ephemerisBusy()" (click)="navigate(item)" [class.active]="tab() === item || (tab() === 'new-chart' && item === 'archive')" [attr.aria-current]="tab() === item || (tab() === 'new-chart' && item === 'archive') ? 'page' : null">
         <span class="nav-glyph" aria-hidden="true">
           @switch (item) {
             @case ('chart') { ✧ }

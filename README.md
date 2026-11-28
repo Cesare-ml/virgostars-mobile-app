@@ -15,6 +15,8 @@ Android place search uses the same offline SQLite catalog as VirgoStars Desktop,
 
 In **Options → DE441 ephemeris data**, import or update a compatible classic DE441 file, the USNO ΔT tables and a compatible Chiron SPK. Select both required USNO files together; the predictions file is optional. These data are obtained separately, validated and installed locally; none is supplied or downloaded by the app.
 
+After an ephemeris-data replacement, an already open chart keeps its previous positions and is marked for recalculation. Recalculate it before opening a comparison or calculating fixed stars; a failed recalculation keeps the previous chart. Saved chart inputs remain in the archive. Replacing only a fixed-star catalogue does not require recalculating the chart.
+
 The experimental Tools panel can also import a user-supplied Desktop-compatible fixed-star catalogue and calculate a searchable list for the current chart. No catalogue is bundled; chart markers and contacts are not yet available. [Format and limitations](docs/FIXED_STARS.md).
 
 On the chart, use the zoom controls to enlarge the wheel up to 300%, then scroll in either direction to explore it. Fit returns to the full wheel; planet selection remains available while zoomed.
