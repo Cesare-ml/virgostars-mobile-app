@@ -7,6 +7,10 @@ after the application and release gates are ready.
 
 ## Implemented in this working tree
 
+- A fixed-star list can import a user-supplied Desktop-compatible catalogue and
+  use the external DE441 kernel. The catalogue is not included; wheel markers,
+  contacts, independent numerical validation and device testing remain open.
+  See [fixed-star limitations](FIXED_STARS.md).
 - Transits and synastry comparison controls are available as prototypes. They
   reuse the shared renderer and directional aspect calculations; synastry can
   reverse the aspect and house-placement lists. When the charts have no common

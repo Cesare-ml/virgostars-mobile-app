@@ -206,6 +206,7 @@ pub fn configure(data_folder: PathBuf, resource_folder: Option<PathBuf>) {
     let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("de441-import.part"));
     let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("usno-import.part"));
     let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("chiron-import.part"));
+    let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("stars-import.part"));
     let _ = CONFIG_FOLDER.set(data_folder);
     if let Some(folder) = resource_folder {
         let _ = RESOURCE_FOLDER.set(folder);
@@ -247,6 +248,57 @@ fn with_engine<T>(action: impl FnOnce(&mut Engine) -> T) -> Option<T> {
         *guard = Engine::open(&paths);
     }
     guard.as_mut().map(action)
+}
+
+/// Reuses Desktop's stellar catalogue and apparent-position calculation while
+/// keeping the existing mobile DE441/time policy and host-owned paths.
+pub(crate) fn fixed_stars(request:&ValidatedRequest) -> crate::fixed_stars::FixedStarResponse {
+    use crate::fixed_stars::{catalogue,response,FixedStar,FixedStarResponse};
+    use virgostars_ephemeris_core::fixed_star::{calculate_star_with_solar_deflection,FixedStarCatalogEntry,FixedStarError,StellarSolarDeflection};
+    use virgostars_ephemeris_core::earth_orientation::gast_iau2006;
+    use virgostars_ephemeris_core::horizon::{ecliptic_to_equatorial,equatorial_to_horizontal};
+    let configured=std::env::var_os("VIRGOSTARS_FIXED_STARS").map(PathBuf::from);
+    let path=CONFIG_FOLDER.get().map(|p|p.join(BUNDLED_FOLDER).join("fixed-stars.json")).filter(|p|p.exists()).or(configured)
+        .or_else(||RESOURCE_FOLDER.get().map(|p|p.join(BUNDLED_FOLDER).join("fixed-stars.json")).filter(|p|p.exists()));
+    if path.is_none() {return response("catalog_missing");}
+    let (records, catalog)=match catalogue(path.as_deref()) {Ok(v)=>v,Err(_)=>return response("catalog_invalid")};
+    with_engine(|engine| {
+        let jd=julian_day_ut(request);
+        let (tdb,_)=match engine.to_tdb(jd) {Ok(v)=>v,Err(_)=>return response("out_of_range")};
+        let tt=match tdb_to_tt_jd(tdb.0) {Ok(v)=>v,Err(_)=>return response("out_of_range")};
+        let armc=gast_iau2006(jd,tt).ok().map(|value|(value.to_degrees()+request.longitude_deg).rem_euclid(360.0));
+        let mut stars=Vec::with_capacity(records.len());let mut unavailable=0;
+        for record in records {
+            let approximate=record.approximate_ecliptic.is_some();
+            let coordinates=if let Some(p)=&record.approximate_ecliptic {
+                ecliptic_to_equatorial(record.epoch_tdb_jd,p.longitude_deg,p.latitude_deg).ok().map(|(ra,dec)|(ra,dec,0.0,0.0,0.001,0.0))
+            } else {match (record.ra_deg,record.dec_deg,record.pm_ra_mas_year,record.pm_dec_mas_year,record.parallax_mas,record.radial_velocity_km_s) {
+                (Some(a),Some(b),Some(c),Some(d),Some(e),Some(f))=>Some((a,b,c,d,e,f)),_=>None,
+            }};
+            let Some((ra,dec,pmra,pmdec,parallax,rv))=coordinates else {unavailable+=1;continue;};
+            let entry=FixedStarCatalogEntry{epoch_tdb:JulianDateTdb(record.epoch_tdb_jd),right_ascension_deg:ra,declination_deg:dec,
+                proper_motion_ra_cos_dec_mas_per_year:pmra,proper_motion_dec_mas_per_year:pmdec,parallax_mas:parallax,radial_velocity_km_per_second:rv};
+            let mut result=calculate_star_with_solar_deflection(&mut engine.ephemeris,entry,tt,tdb,StellarSolarDeflection::PointMass);
+            let mut omitted_deflection=false;
+            if matches!(result,Err(FixedStarError::OccultedBySun)) {
+                result=calculate_star_with_solar_deflection(&mut engine.ephemeris,entry,tt,tdb,StellarSolarDeflection::Omit);
+                omitted_deflection=true;
+            }
+            match result {
+                Ok(pos)=>{
+                    let horizontal=armc.and_then(|a|ecliptic_to_equatorial(tt,pos.longitude_deg,pos.latitude_deg).ok()
+                        .and_then(|(ra,dec)|equatorial_to_horizontal(ra,dec,a,request.latitude_deg).ok()))
+                        .filter(|h|h.true_altitude_deg.is_finite() && (-90.0..=90.0).contains(&h.true_altitude_deg) && h.azimuth_north_east_deg.is_finite());
+                    stars.push(FixedStar{id:record.id,name:record.name,longitude_deg:pos.longitude_deg,latitude_deg:pos.latitude_deg,
+                        magnitude:record.magnitude,approximate:approximate || omitted_deflection,constellation:record.constellation,
+                        true_altitude_deg:horizontal.as_ref().map(|h|h.true_altitude_deg),
+                        azimuth_south_west_deg:horizontal.as_ref().map(|h|(h.azimuth_north_east_deg+180.0).rem_euclid(360.0))});
+                },
+                Err(_)=>unavailable+=1,
+            }
+        }
+        FixedStarResponse{protocol_version:1,status:"ok",catalog,unavailable_count:unavailable,stars}
+    }).unwrap_or_else(||response("provider_unavailable"))
 }
 
 /// Whether the DE441 file could be opened: without it there is no provider.
@@ -409,6 +461,29 @@ mod tests {
 
     fn request(year: i32, month: u32, day: u32, hour: f64) -> ValidatedRequest {
         ValidatedRequest { year, month, day, hour, latitude_deg: 41.8928, longitude_deg: 12.4837 }
+    }
+
+    #[test]
+    #[ignore = "requires an externally supplied classic DE441 file; run alone"]
+    fn fictional_star_uses_real_ephemeris_and_observer_coordinates() {
+        assert!(std::env::var_os("VIRGOSTARS_DE441_PATH").is_some());
+        assert!(std::env::var_os("VIRGOSTARS_FIXED_STARS").is_none());
+        let path=std::env::temp_dir().join(format!("vs-star-fixture-{}.json",std::process::id()));
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {fn drop(&mut self) {std::env::remove_var("VIRGOSTARS_FIXED_STARS");let _=std::fs::remove_file(&self.0);}}
+        let _cleanup=Cleanup(path.clone());
+        let json=br#"{"schema":"virgostars-desktop-stars/1","provenance":"fictional test","stars":[{"id":1,"name":"Example","magnitude":2.0,"epochTdbJd":2451545.0,"raDeg":40.0,"decDeg":20.0,"pmRaMasYear":0.0,"pmDecMasYear":0.0,"parallaxMas":10.0,"radialVelocityKmS":0.0}]}"#;
+        std::fs::write(&path,json).unwrap();std::env::set_var("VIRGOSTARS_FIXED_STARS",&path);
+        let result=fixed_stars(&request(2000,1,1,12.0));
+        assert_eq!(result.status,"ok");assert_eq!(result.catalog,"catalog");assert_eq!(result.unavailable_count,0);
+        assert_eq!(result.stars.len(),1);assert_eq!(result.stars[0].name,"Example");
+        assert!((0.0..360.0).contains(&result.stars[0].longitude_deg));
+        let altitude=result.stars[0].true_altitude_deg.expect("observer coordinates");
+        let mut other=request(2000,1,1,12.0);other.longitude_deg=120.0;
+        let shifted=fixed_stars(&other);
+        assert_eq!(shifted.status,"ok");assert_eq!(shifted.stars.len(),1);
+        assert!((shifted.stars[0].longitude_deg-result.stars[0].longitude_deg).abs()<1e-9);
+        assert!((shifted.stars[0].true_altitude_deg.unwrap()-altitude).abs()>1.0);
     }
 
     #[test]

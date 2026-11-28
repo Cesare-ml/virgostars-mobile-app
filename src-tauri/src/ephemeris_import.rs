@@ -11,7 +11,7 @@ const MAX_CHUNK: usize = 64 * 1024;
 const STAGING: &str = "de441-import.part";
 const INSTALLED: &str = "de441-imported.eph";
 #[derive(Clone, Copy)]
-enum Kind { De441, Usno, Chiron }
+enum Kind { De441, Usno, Chiron, Stars }
 
 struct Import {
     id: u64,
@@ -53,6 +53,7 @@ fn begin_kind_at(dir: &Path, expected: u64, id: u64, kind: Kind, parts: Option<&
     let (staging, installed) = match kind {
         Kind::De441 if expected > 0 && expected <= MAX_BYTES && parts.is_none() => (STAGING, INSTALLED),
         Kind::Chiron if expected > 0 && expected <= CHIRON_LIMIT && parts.is_none() => ("chiron-import.part", IMPORTED_CHIRON),
+        Kind::Stars if expected > 0 && expected <= 8*1024*1024 && parts.is_none() => ("stars-import.part", "fixed-stars.json"),
         Kind::Usno => {
             let p=parts.ok_or("invalid_size")?;
             if p.len()!=3 || p[0]==0 || p[1]==0 || p.iter().any(|n| *n>USNO_PART_LIMIT) || p.iter().sum::<u64>() != expected { return Err("invalid_size"); }
@@ -97,6 +98,7 @@ fn finish(import: Import) -> Result<(), &'static str> {
         Kind::De441 => crate::virgostars_provider::validate_de441(&staged).is_some(),
         Kind::Usno => crate::virgostars_provider::load_usno_bundle(&staged).is_some(),
         Kind::Chiron => crate::virgostars_provider::validate_chiron(&staged).is_some(),
+        Kind::Stars => crate::fixed_stars::catalogue(Some(&staged)).is_ok(),
     };
     if !valid {
         let _ = fs::remove_file(&staged);
@@ -137,7 +139,7 @@ pub async fn ephemeris_import_begin(app: tauri::AppHandle, size: u64, kind: Opti
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
     if current.is_some() { return Err("busy"); }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let kind=match kind.as_deref() { None | Some("de441") => Kind::De441, Some("usno") => Kind::Usno, Some("chiron") => Kind::Chiron, _ => return Err("invalid_size") };
+    let kind=match kind.as_deref() { None | Some("de441") => Kind::De441, Some("usno") => Kind::Usno, Some("chiron") => Kind::Chiron, Some("stars") => Kind::Stars, _ => return Err("invalid_size") };
     *current = Some(begin_kind_at(&folder(&app)?, size, id, kind, parts.as_deref())?);
     Ok(id)
 }
@@ -206,6 +208,20 @@ mod tests {
         assert_eq!(fs::read(dir.join(IMPORTED_USNO)).unwrap(),b"old-usno");
         assert_eq!(fs::read(dir.join(IMPORTED_CHIRON)).unwrap(),b"old-chiron");
         fs::remove_file(dir.join(IMPORTED_USNO)).unwrap(); fs::remove_file(dir.join(IMPORTED_CHIRON)).unwrap(); fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn star_catalog_import_validates_before_replacing_existing_data() {
+        let dir=directory(); fs::create_dir_all(&dir).unwrap();
+        let destination=dir.join("fixed-stars.json");fs::write(&destination,b"old-catalog").unwrap();
+        assert!(begin_kind_at(&dir,8*1024*1024+1,1,Kind::Stars,None).is_err());
+        let mut invalid=begin_kind_at(&dir,3,2,Kind::Stars,None).unwrap();
+        append(&mut invalid,0,b"bad").unwrap();assert_eq!(finish(invalid),Err("invalid_file"));
+        assert_eq!(fs::read(&destination).unwrap(),b"old-catalog");
+        let valid=br#"{"schema":"virgostars-desktop-stars/1","provenance":"fictional","stars":[{"id":1,"name":"Example","magnitude":null,"epochTdbJd":2451545.0,"approximateEcliptic":{"longitudeDeg":40.0,"latitudeDeg":20.0}}]}"#;
+        let mut update=begin_kind_at(&dir,valid.len() as u64,3,Kind::Stars,None).unwrap();
+        append(&mut update,0,valid).unwrap();finish(update).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(),valid);
+        fs::remove_file(destination).unwrap();fs::remove_dir(dir).unwrap();
     }
     #[test]
     #[ignore = "requires externally supplied USNO and Chiron data"]
