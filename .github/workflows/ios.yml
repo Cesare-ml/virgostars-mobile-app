@@ -102,6 +102,9 @@ jobs:
       - name: Build unsigned simulator app
         working-directory: virgostars-mobile-app
         run: bash scripts/ci-ios-build.sh simulator
+      - name: Launch preview in iOS Simulator
+        working-directory: virgostars-mobile-app
+        run: bash scripts/smoke-ios-simulator.sh
       - name: Upload simulator-only application
         uses: actions/upload-artifact@v4
         with:
