@@ -28,6 +28,8 @@ Il packaging controlla prima del caricamento: bundle ID `it.virgostars.mobile`, 
 
 The workflow checks out the mobile application and **exact pinned commits** of `astrological-charts` and `astrological-functions` alongside it, runs `npm ci`, prepares a generated synthetic renderer asset pack and OFL Noto glyph images, and builds on a GitHub macOS/Xcode runner. It also creates a disposable iPhone Simulator, installs and launches the preview, checks that the two non-personal preference files are initialized, and checks that they remain unchanged after a restart; consult the workflow run for the actual result. This is not a functional UI or physical-device test. Dependencies from sibling folders are required by the current `file:` imports in `package.json`. Update pins only after an integration build and regression test.
 
+The simulator smoke step has a 20-minute limit, independent of the 90-minute build job limit. It prints progress without app data; if it fails or times out, a separate two-minute diagnostic step lists simulator runtimes and booted devices. A timeout fails the job and does not establish whether the app itself would launch.
+
 The pinned renderer now uses development-only `sharp` 0.35.5 for synthetic
 image tooling. Its Windows clean build, offline and browser/export tests passed;
 the renderer's 28 November 2026 audit still reported 21 moderate findings in

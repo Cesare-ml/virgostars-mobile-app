@@ -103,8 +103,17 @@ jobs:
         working-directory: virgostars-mobile-app
         run: bash scripts/ci-ios-build.sh simulator
       - name: Launch preview in iOS Simulator
+        id: simulator_smoke
+        # Boot can stall on the hosted runner. A timeout is a failure, never a pass.
+        timeout-minutes: 20
         working-directory: virgostars-mobile-app
         run: bash scripts/smoke-ios-simulator.sh
+      - name: Diagnose simulator smoke failure
+        if: failure() && steps.simulator_smoke.outcome == 'failure'
+        timeout-minutes: 2
+        run: |
+          xcrun simctl list runtimes || true
+          xcrun simctl list devices booted || true
       - name: Upload simulator-only application
         uses: actions/upload-artifact@v4
         with:

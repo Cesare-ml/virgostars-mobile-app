@@ -8,6 +8,7 @@ BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.pl
 test "$BUNDLE_ID" = 'it.virgostars.mobile' || { echo '::error::Unexpected bundle ID' >&2; exit 1; }
 
 # Reuse a compatible runtime/device type, but create a disposable simulator.
+echo 'Selecting an available iPhone simulator configuration.'
 CONFIG="$(xcrun simctl list devices available --json | python3 -c '
 import json, sys
 devices = json.load(sys.stdin)["devices"]
@@ -21,6 +22,7 @@ for runtime in sorted(devices, reverse=True):
 sys.exit("No available iPhone simulator configuration")
 ')"
 read -r RUNTIME DEVICE_TYPE <<< "$CONFIG"
+echo 'Creating disposable iPhone simulator.'
 DEVICE="$(xcrun simctl create 'VirgoStars temporary CI smoke' "$DEVICE_TYPE" "$RUNTIME")"
 
 cleanup() {
@@ -28,8 +30,11 @@ cleanup() {
   xcrun simctl delete "$DEVICE" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+echo 'Booting iPhone simulator.'
 xcrun simctl boot "$DEVICE"
+echo 'Waiting for iPhone simulator boot.'
 xcrun simctl bootstatus "$DEVICE" -b
+echo 'Installing and launching preview.'
 xcrun simctl install "$DEVICE" "$APP"
 LAUNCH="$(xcrun simctl launch "$DEVICE" "$BUNDLE_ID")"
 echo "$LAUNCH"
@@ -41,6 +46,7 @@ for _ in {1..10}; do
 done
 
 # A fresh preview initializes these two bounded sections through native IPC.
+echo 'Checking initialization of non-personal preferences.'
 DATA_DIR="$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE_ID" data)"
 UI_FILE=''
 CHART_FILE=''
@@ -63,6 +69,7 @@ assert chart["version"] == 1 and set(chart["chart"]) == {"showAspects", "aspects
 PY
 UI_HASH="$(shasum -a 256 "$UI_FILE" | cut -d ' ' -f 1)"
 CHART_HASH="$(shasum -a 256 "$CHART_FILE" | cut -d ' ' -f 1)"
+echo 'Restarting preview and checking preference persistence.'
 xcrun simctl terminate "$DEVICE" "$BUNDLE_ID"
 LAUNCH="$(xcrun simctl launch "$DEVICE" "$BUNDLE_ID")"
 PID="${LAUNCH##*: }"
