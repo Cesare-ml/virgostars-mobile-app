@@ -1,4 +1,4 @@
-# Android display preferences
+# Mobile display preferences
 
 Status: **experimental, integrated on Android**. The app stores language, light/dark appearance, selected house system, aspect visibility and individual aspect/point settings and orbs in two separate app-private files in Android's no-backup directory. The startup choice remains in its existing separate file. Chart inputs and personal records are not part of these display files and stay in the encrypted archive.
 
@@ -6,7 +6,9 @@ The native IPC accepts only two fixed sections and validated, bounded preference
 
 When no system has been selected, the app uses Placidus if available. The selection is in Options. New installations default to the light theme and the device's Italian locale, or English for unsupported locales. Existing explicit preferences are preserved; language and appearance can also be changed in Options.
 
-On the first Android run with no native file for a section, the app reads the corresponding old WebView value if it is available and supported, sanitizes it, then writes the native file. It leaves old WebView keys untouched. A missing old value uses defaults; an unreadable or unsupported old value is reported rather than silently migrated. Values already lost by the WebView cannot be recovered. Once a native file exists, it is authoritative. Browser preview continues to use WebView/browser storage; iOS native storage is not implemented.
+On the first mobile run with no native file for a section, the app reads the corresponding old WebView value if it is available and supported, sanitizes it, then writes the native file. It leaves old WebView keys untouched. A missing old value uses defaults; an unreadable or unsupported old value is reported rather than silently migrated. Values already lost by the WebView cannot be recovered. Once a native file exists, it is authoritative. Browser preview continues to use WebView/browser storage.
+
+An experimental iOS adapter reuses this bounded schema and writes only these non-personal settings to the app data directory. Unlike Android's no-backup location, iOS backup exclusion is not configured; these files may be included in a device backup. They contain no chart inputs, credentials or account data, and are not an encrypted archive. iOS installation, restart, backup and physical-device behavior still need verification.
 
 These preferences survive ordinary app restarts and updates but are local to this installation and excluded from Android automatic backup. Uninstall or clearing app data removes them. This is not encrypted personal-data storage, profile sync, or a guarantee against power loss or device compromise.
 
