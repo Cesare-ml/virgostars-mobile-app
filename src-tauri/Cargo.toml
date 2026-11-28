@@ -13,12 +13,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 default = ["virgostars-ephemeris", "archive-mobile"]
 swiss-ephemeris = ["dep:sweph-sys"]
-virgostars-ephemeris = ["dep:virgostars-ephemeris-core", "dep:serde_json"]
+virgostars-ephemeris = ["dep:virgostars-ephemeris-core"]
 # Test-only source slice; intentionally not registered with the app.
 archive-experimental = ["dep:chacha20poly1305", "dep:rusqlite", "dep:zeroize", "dep:getrandom"]
-archive-mobile = ["dep:chacha20poly1305", "dep:rusqlite", "dep:zeroize", "dep:getrandom", "dep:jni", "dep:ndk-context", "dep:serde_json", "dep:sha2"]
+archive-mobile = ["dep:chacha20poly1305", "dep:rusqlite", "dep:zeroize", "dep:getrandom", "dep:jni", "dep:ndk-context", "dep:sha2"]
 # Native-only PKCE primitives; no account command or network capability is registered.
-android-login-experimental = ["dep:base64", "dep:getrandom", "dep:serde_json", "dep:sha2", "dep:subtle", "dep:url", "dep:zeroize"]
+android-login-experimental = ["dep:base64", "dep:getrandom", "dep:sha2", "dep:subtle", "dep:url", "dep:zeroize"]
 # Explicit opt-in only: no HTTP client or account IPC is registered by default.
 android-login-https-experimental = ["android-login-experimental", "dep:reqwest", "dep:rustls", "dep:webpki-root-certs"]
 # Native-only cache prototype; not registered or enabled in the app.
@@ -34,7 +34,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 sweph-sys = { version = "=0.3.0", optional = true }
 virgostars-ephemeris-core = { git = "https://github.com/Cesare-ml/VirgoStars-Ephemeris", rev = "6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa", optional = true }
-serde_json = { version = "1", optional = true }
+serde_json = "1"
 chacha20poly1305 = { version = "=0.10.1", optional = true }
 rusqlite = { version = "=0.32.1", features = ["bundled", "serialize"], optional = true }
 zeroize = { version = "=1.9.2", optional = true }
