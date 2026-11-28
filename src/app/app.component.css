@@ -29,6 +29,9 @@ h2 { font-size: 16px; margin: 0 0 5px; font-weight: 650; }
 .empty-state { min-height: 235px; padding: 30px; display: grid; align-content: center; justify-items: center; text-align: center; }
 .empty-state span { color: #e5c895; font-size: 60px; }
 .settings-card { padding: 21px; }
+.projection-card { margin: 12px 0; }
+.projection-card label { display:grid; gap:8px; margin-top:14px; font-size:14px; }
+.projection-card select { box-sizing:border-box; width:100%; min-height:44px; padding:10px; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:9px; font:inherit; }
 .setting-row { gap: 8px; padding: 8px 0 20px; font-size: 14px; }
 .setting-row + .setting-row { border-top: 1px solid #39465d; padding-top: 20px; }
 .setting-row span:last-child { color: #b8bece; }

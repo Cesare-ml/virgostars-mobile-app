@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import {accountOperation} from './native/account';
 import type {AccountChart, AccountFailure, AccountOperation, AccountStatus} from './native/account-contract';
@@ -303,6 +303,22 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly navigationTime = computed(()=>{this.chartResult();return chartHeaderTime(this.chartUtc(),this.chartPlace?.zone ?? '');});
   readonly elementGroups = computed(()=>{const result=this.chartResult();return result?.kind==='ready' ? chartElements(result.chart) : [];});
   readonly showDodecatemoria = signal(false);
+  readonly showWheelDodecatemoria = signal(false);
+  readonly dodecatemoriaPoint = signal('tutti');
+  readonly availableDodecatemoriaPoints = computed(()=>{
+    const chart=this.chartResult();
+    if(chart?.kind!=='ready') return [];
+    const settings=this.chartSettings();
+    return ['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn'].filter(name=>
+      chart.chart.bodies.some(body=>body.id===name) && settings.points[name as keyof typeof settings.points]?.shown);
+  });
+  private readonly resetUnavailableProjection = effect(()=>{
+    const selected=this.dodecatemoriaPoint();
+    if(selected!=='tutti' && !this.availableDodecatemoriaPoints().includes(selected)) this.dodecatemoriaPoint.set('tutti');
+  });
+  selectDodecatemoriaPoint(value:string):void {
+    if(value==='tutti' || this.availableDodecatemoriaPoints().includes(value)) this.dodecatemoriaPoint.set(value);
+  }
   readonly dodecatemoria = computed(()=>{
     const result=this.chartResult();
     if(result?.kind!=='ready') return [];

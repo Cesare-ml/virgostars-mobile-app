@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, inject, signal } from '@angular/core';
 import { defaultOpzioniGrafico, GestoreImmagini, GraficoRenderService, TemaRender } from 'grafici-astrologici';
 import type { ChartProviderV1, ChartSnapshotV1, HouseSystemId } from '../native/chart-calculation-contract';
 import { nextPlanetSelection } from './planet-selection';
@@ -53,6 +53,8 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input({required:true}) settings!: ChartSettings;
   @Input() mode: ChartMode = 'natal';
   @Input() overlay: OverlayChart | null = null;
+  @Input() dodecatemoria = false;
+  @Input() dodecatemoriaPoint = 'tutti';
   @Output() readonly houseChange = new EventEmitter<HouseSystemId>();
   @Output() readonly planetChange = new EventEmitter<string | null>();
   @ViewChild('surface', {static:true}) surface!: ElementRef<HTMLCanvasElement>;
@@ -63,6 +65,9 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   readonly zoomLevels = [1, 1.25, 1.5, 2, 2.5, 3];
   readonly zoomIndex = signal(0);
   private readonly renderer = new GraficoRenderService() as GraficoRenderService & OptionalPlanetInteractions;
+  private readonly zone=inject(NgZone);
+  private readonly motionPreference=typeof window.matchMedia==='function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  private projectionTimer?:ReturnType<typeof setInterval>;
   private disposed = false;
   private initialized = false;
   private revision = 0;
@@ -80,6 +85,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
     ++this.revision;
+    this.stopProjectionRepaint();
     this.contextLost = true;
     this.hasRendered.set(false);
     if (!this.disposed) this.state.set('loading');
@@ -96,7 +102,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
       const houseChanged=!!active && active.id!==this.selectedHouse() && !!(changes['activeHouse'] || changes['chart']);
       if(houseChanged) this.selectedHouse.set(active!.id);
       if (!this.chart.houses.some(h => h.id === this.selectedHouse())) this.selectedHouse.set(this.chart.houses.find(h=>h.id==='placido')?.id ?? this.chart.houses[0]?.id ?? '');
-      if(houseChanged || changes['chart'] || changes['utcIso'] || changes['settings'] || changes['mode'] || changes['overlay'] || changes['theme']) void this.render();
+      if(houseChanged || changes['chart'] || changes['utcIso'] || changes['settings'] || changes['mode'] || changes['overlay'] || changes['theme'] || changes['dodecatemoria'] || changes['dodecatemoriaPoint']) void this.render();
     }
   }
   private syncPlanetFocus(): void {
@@ -119,6 +125,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
   ngOnDestroy(): void {
     this.disposed = true;
+    this.stopProjectionRepaint();
     ++this.revision;
     this.resizeObserver?.disconnect();
     clearTimeout(this.resizeTimer);
@@ -151,6 +158,10 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (mode === 'synastry' && overlayData && !overlayData.houses[this.selectedHouse()]) throw new Error('House system unavailable for comparison chart');
     options.mostraTransiti = mode === 'transits';
     options.mostraSinastria = mode === 'synastry';
+    if(this.dodecatemoria && (mode==='natal' || mode==='transits')) {
+      options.dodecatemoriAttivi=true;
+      options.dodecatemore=this.dodecatemoriaPoint;
+    }
     applyChartSettings(options, data.planets, this.settings, {aspects: ASPECT_DEFINITIONS, axes: AXIS_IDS, points: POINT_IDS});
     const chart = Object.assign(new TemaRender(), data);
     const none = null as unknown as TemaRender;
@@ -159,6 +170,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private async render(): Promise<void> {
     const ticket = ++this.revision;
+    this.stopProjectionRepaint();
     this.state.set('loading');
     try {
       if (!this.initialized) {
@@ -179,9 +191,19 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
       const {chart, comparison, none, options, mode} = this.sceneInputs();
       await this.renderer.disegnaScena(chart, mode === 'transits' ? comparison : none,
         mode === 'synastry' ? comparison : none, mode === 'latitude' ? 'latitudini' : 'carta-astrale', options);
-      if (!this.disposed && ticket === this.revision) { transparentChartBackground(this.renderer); this.updateResolution(); this.syncPlanetFocus(); this.hasRendered.set(true); this.state.set('ready'); }
+      if (!this.disposed && ticket === this.revision) { transparentChartBackground(this.renderer); this.updateResolution(); this.syncPlanetFocus(); this.hasRendered.set(true); this.state.set('ready'); this.startProjectionRepaint(); }
     } catch {
       if (!this.disposed && ticket === this.revision) this.state.set('error');
     }
+  }
+  private stopProjectionRepaint():void {
+    if(this.projectionTimer!==undefined) clearInterval(this.projectionTimer);
+    this.projectionTimer=undefined;
+  }
+  private startProjectionRepaint():void {
+    if(!this.dodecatemoria || this.dodecatemoriaPoint==='tutti' || (this.mode!=='natal' && this.mode!=='transits')) return;
+    this.zone.runOutsideAngular(()=>{this.projectionTimer=setInterval(()=>{
+      if(!this.disposed && !this.contextLost && !document.hidden && !this.motionPreference?.matches && this.state()==='ready') this.renderer.render();
+    },100);});
   }
 }
