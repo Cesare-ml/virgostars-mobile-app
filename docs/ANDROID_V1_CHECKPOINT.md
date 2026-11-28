@@ -35,6 +35,13 @@ after the application and release gates are ready.
   selection resets to all. Synthetic Chromium tests compared the rendered wheel
   using the pinned shared renderer and checked animation cleanup; this does not
   establish physical-device behavior or numerical correctness.
+- A WebView-driven test on an isolated Android 36.1 x86_64 emulator selected
+  the Moon projection, checked transit display and synastry suspension, and
+  removed its fictional archive record. A 320×640 screenshot was inspected
+  after enlarging the selector; the build used synthetic artwork, open glyphs,
+  the local-only Swiss/Moshier provider and the staged desktop city catalog.
+  The emulator's Pixel Launcher reported not responding during simultaneous
+  builds; no app performance or physical-device conclusion follows from this.
 - The `android-login-experimental` Rust feature compiles isolated PKCE attempt,
   callback, token-exchange and session-verification primitives; it is off by default and registers no
   IPC or permissions. They generate random state/verifier and S256 challenge,

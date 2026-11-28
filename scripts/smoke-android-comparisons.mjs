@@ -25,9 +25,14 @@ const expression=`(async()=>{
     const panel=()=>document.querySelector('.chart-menu');
     await click(panel(),['Grafico','Chart']);
     await wait(()=>document.querySelector('vs-chart-wheel canvas'));
+    await click(document,['Mostra dodecatemori nel grafico','Show dodecatemoria on chart']);
+    const projection=await wait(()=>[...document.querySelectorAll('label')].find(l=>/Dodecatemorio da mostrare|Dodecatemorion to display/.test(l.textContent))?.querySelector('select'));
+    projection.value='Moon';projection.dispatchEvent(new Event('change',{bubbles:true}));
+    await wait(()=>projection.value==='Moon');
     await click(document,['Transiti','Transits']);
     await click(document,['Usa cielo attuale','Use current sky']);
     await wait(()=>[...document.querySelectorAll('p')].some(p=>/Confronto: Cielo attuale|Comparison: Current sky/.test(p.textContent)));
+    if(button(document,['Nascondi dodecatemori dal grafico','Hide dodecatemoria from chart'])?.getAttribute('aria-pressed')!=='true')throw Error('Transit projections not active');
     await click(panel(),['Aspetti','Aspects']);
     await wait(()=>/Transiti → tema|Transits → chart/.test(document.querySelector('.comparison-aspects')?.textContent || ''));
     if(!document.querySelector('.comparison-aspects li'))throw Error('Transit aspect rows missing');
@@ -37,6 +42,7 @@ const expression=`(async()=>{
     await wait(()=>[...select.options].some(o=>o.value===id));
     select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(()=>[...document.querySelectorAll('p')].some(p=>p.textContent.includes('Synthetic comparison')));
+    if(!button(document,['Nascondi dodecatemori dal grafico','Hide dodecatemoria from chart'])?.disabled)throw Error('Projection must be suspended during synastry');
     await click(panel(),['Aspetti','Aspects']);
     const group=await wait(()=>document.querySelector('[aria-label="Direzione della sinastria"], [aria-label="Synastry direction"]'));
     await click(group,['Confronto → tema','Comparison → chart']);
@@ -49,7 +55,7 @@ const expression=`(async()=>{
     await wait(hasHouse);
     await click(houseCard,['Tema → confronto','Chart → comparison']);
     await wait(()=>button(houseCard,['Tema → confronto','Chart → comparison'])?.getAttribute('aria-pressed')==='true' && hasHouse());
-    return {provider:sample.provider.id,transits:true,synastry:true,directions:true,housePlacements:true};
+    return {provider:sample.provider.id,projections:true,transits:true,synastry:true,directions:true,housePlacements:true};
   } finally {
     const deleted=await invoke('chart_archive',{request:{protocolVersion:1,operation:'delete',id}});
     if(deleted.status!=='ok' || deleted.charts.some(chart=>chart.id===id))throw Error('Synthetic archive fixture was not removed');
@@ -62,5 +68,5 @@ const result=await new Promise((resolve,reject)=>{
   socket.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
 });
 socket.close();
-assert.deepEqual(result,{provider:'swiss_ephemeris',transits:true,synastry:true,directions:true,housePlacements:true});
-console.log('Android emulator: synthetic archived comparison, transits, directional synastry and house placements passed with the local Swiss test provider.');
+assert.deepEqual(result,{provider:'swiss_ephemeris',projections:true,transits:true,synastry:true,directions:true,housePlacements:true});
+console.log('Android emulator: dodecatemoria controls, synthetic transit, directional synastry and house placements passed with the local Swiss test provider.');
