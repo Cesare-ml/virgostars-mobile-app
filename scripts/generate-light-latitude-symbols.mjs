@@ -1,5 +1,5 @@
 /** Generate dark, open-font latitude glyphs into a NEW directory; requires sibling Charts' sharp. */
-import sharp from '../../astrological-charts/node_modules/sharp/lib/index.js';
+import sharp from './charts-sharp.mjs';
 import {mkdir, access} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 

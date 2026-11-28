@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Cesare-ml/astrological-charts
-          ref: 054e54f971ffa28dd0801288a4b1d41ecf23df5f
+          ref: aa5adbefc4026a3b5fd5102ece131899660c65c9
           path: astrological-charts
           persist-credentials: false
       - name: Checkout pinned astrology functions
