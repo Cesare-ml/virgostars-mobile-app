@@ -160,8 +160,19 @@
               @if (stars.kind === 'ready') {
                 <p>{{ locale() === 'it' ? 'Disponibili' : 'Available' }}: {{ stars.stars.length }} · {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }}: {{ stars.unavailableCount }}</p>
                 <label>{{ locale() === 'it' ? 'Cerca stella o costellazione' : 'Search star or constellation' }} <input type="search" maxlength="80" [value]="fixedStarSearch()" (input)="fixedStarSearch.set($any($event.target).value)"></label>
+                <label>{{ locale() === 'it' ? 'Magnitudine massima (vuoto: tutte)' : 'Maximum magnitude (empty: all)' }} <input type="number" min="-10" max="20" step="any" [value]="fixedStarMagnitudeLimit() ?? ''" (change)="setFixedStarMagnitude($any($event.target))"></label>
+                <label class="magnitude-unknown"><input type="checkbox" [checked]="fixedStarsIncludeUnknownMagnitude()" (change)="fixedStarsIncludeUnknownMagnitude.set($any($event.target).checked)"> {{ locale() === 'it' ? 'Includi magnitudine sconosciuta' : 'Include unknown magnitude' }}</label>
                 @if (matchingFixedStars().length > 100) { <p>{{ locale() === 'it' ? 'Mostrate le prime 100 corrispondenze su' : 'Showing the first 100 matches of' }} {{ matchingFixedStars().length }}.</p> }
-                <ul>@for (star of matchingFixedStars().slice(0,100); track star.id) { <li>{{ star.name }} @if (star.constellation) { · {{ star.constellation }} } · {{ star.longitudeDeg.toFixed(4) }}° · {{ star.latitudeDeg.toFixed(4) }}° @if (star.approximate) { · {{ locale() === 'it' ? 'approssimata' : 'approximate' }} }</li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna stella disponibile.' : 'No stars available.' }}</li> }</ul>
+                <ul>@for (row of displayedFixedStars(); track row.star.id) { <li><details>
+                  <summary>{{ row.star.name }} @if (row.star.constellation) { · {{ row.star.constellation }} } · {{ formatPosition(row.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(row.signIndex)" [alt]="zodiacNames[locale()][row.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ row.house ?? '—' }} @if (row.star.approximate) { · {{ locale() === 'it' ? 'approssimata' : 'approximate' }} }</summary>
+                  <dl>
+                    <dt>{{ locale() === 'it' ? 'Longitudine eclittica' : 'Ecliptic longitude' }}</dt><dd>{{ row.star.longitudeDeg.toFixed(4) }}°</dd>
+                    <dt>{{ locale() === 'it' ? 'Latitudine eclittica' : 'Ecliptic latitude' }}</dt><dd>{{ row.star.latitudeDeg.toFixed(4) }}°</dd>
+                    <dt>{{ locale() === 'it' ? 'Magnitudine' : 'Magnitude' }}</dt><dd>{{ row.star.magnitude ?? '—' }}</dd>
+                    <dt>{{ locale() === 'it' ? 'Altezza vera' : 'True altitude' }}</dt><dd>{{ row.star.trueAltitudeDeg === null ? '—' : row.star.trueAltitudeDeg.toFixed(4) + '°' }}</dd>
+                    <dt>{{ locale() === 'it' ? 'Azimut (nord verso est)' : 'Azimuth (north through east)' }}</dt><dd>{{ row.azimuthNorthEastDeg === null ? '—' : row.azimuthNorthEastDeg.toFixed(4) + '°' }}</dd>
+                  </dl>
+                </details></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna stella disponibile.' : 'No stars available.' }}</li> }</ul>
               } @else if (stars.kind === 'catalog_missing') { <p role="status">{{ locale() === 'it' ? 'Importa prima un catalogo compatibile.' : 'Import a compatible catalog first.' }}</p> }
               @else { <p role="alert">{{ stars.kind === 'catalog_invalid' ? (locale() === 'it' ? 'Catalogo stelle non valido.' : 'Invalid star catalog.') : (locale() === 'it' ? 'Calcolo stelle non disponibile: verifica le effemeridi e la data.' : 'Star calculation unavailable: check ephemeris data and date.') }}</p> }
             }
