@@ -24,8 +24,9 @@ after the application and release gates are ready.
   its WebView DevTools socket to a local port, then set the environment variables
   `VIRGOSTARS_ANDROID_COMPARISON_TEST=1` and `VIRGOSTARS_WEBVIEW_PORT` to that
   port before running `node scripts/smoke-android-comparisons.mjs`. The test
-  creates a randomly identified fictional archive record and removes it
-  afterward; do not point it at an installation containing personal data.
+  creates a randomly identified fictional archive record and removes it after
+  the check; interruption may leave it behind. Do not point it at an
+  installation containing personal data.
 - Elementi can show the available traditional planets' dodecatemoria using the
   existing shared calculation and selected house system. This is a local view;
   browser and unit tests do not constitute a physical-device or scientific test.
