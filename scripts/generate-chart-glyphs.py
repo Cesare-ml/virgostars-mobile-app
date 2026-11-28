@@ -78,4 +78,8 @@ bodies = {
 for name, (glyph, face, badge) in bodies.items():
     save(f'simboli-bianchi/elementi-celesti/{name}.png', glyph, key=face, badge=badge)
     save(f'simboli-bianchi/elementi-celesti/{name}-r.png', glyph, key=face, badge=badge, retro=True)
+# Clearly distinct letter labels for the preview, not official lot symbols.
+for name, label in {'Tyche':'Ty', 'Daimon':'Da', 'Basis':'Ba', 'Ananke':'An',
+                    'Eros':'Er', 'Hermes':'He', 'Tolma':'To', 'Nike':'Ni', 'Nemesi':'Ne'}.items():
+    save(f'simboli-bianchi/elementi-celesti/{name}.png', label)
 print('Generated', len(list(out.rglob('*.png'))), 'transparent glyph textures at', out)

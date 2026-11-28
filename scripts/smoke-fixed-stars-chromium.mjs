@@ -10,13 +10,16 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || '
 try {
   const page=await browser.newPage({viewport:{width:390,height:844},locale:'it-IT'});
   const errors=[];
+  const lotRequests=new Set(),missingLotResources=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());if(url.hostname!=='localhost')return route.abort();
+    const lot=/\/elementi-celesti\/(Tyche|Daimon|Basis|Ananke|Eros|Hermes|Tolma|Nike|Nemesi)\.png$/.exec(decodeURIComponent(url.pathname));
+    if(lot) lotRequests.add(lot[1]);
     const file=path.resolve(root,url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1)));
     if(!file.startsWith(root+path.sep))return route.abort();
     try {await route.fulfill({status:200,contentType:({'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'})[path.extname(file)]??'application/octet-stream',body:await readFile(file)});}
-    catch {await route.fulfill({status:404,body:''});}
+    catch {if(lot)missingLotResources.push(lot[1]);await route.fulfill({status:404,body:''});}
   });
   await page.addInitScript(()=>{
     globalThis.isTauri=true;
@@ -62,6 +65,32 @@ try {
   await page.goto('http://localhost/',{waitUntil:'domcontentloaded'});
   const menu=page.getByRole('navigation',{name:'Sezioni della carta'});
   await page.locator('vs-chart-wheel canvas').waitFor({state:'visible',timeout:45000});
+  const captureWheel=async()=>{
+    const canvas=page.locator('vs-chart-wheel canvas');
+    await canvas.evaluate(element=>element.scrollIntoView({block:'center'}));
+    await page.waitForTimeout(500);
+    return canvas.screenshot({animations:'disabled'});
+  };
+  const lotButton=page.getByRole('button',{name:'Mostra kleroi nel grafico'});
+  await lotButton.click();
+  const filter=page.getByLabel('Kleroi da mostrare');
+  await filter.selectOption('principal');
+  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(x=>decodeURIComponent(x.name).endsWith('/elementi-celesti/Daimon.png')),null,{timeout:30000});
+  await page.waitForTimeout(1000);
+  const principalImage=await captureWheel();
+  await filter.selectOption('planetary');
+  await page.waitForFunction(()=>performance.getEntriesByType('resource').some(x=>decodeURIComponent(x.name).endsWith('/elementi-celesti/Eros.png')),null,{timeout:30000});
+  await page.waitForTimeout(1000);
+  const planetaryImage=await captureWheel();
+  assert.notDeepEqual(principalImage,planetaryImage,'different lot groups must change the rendered wheel');
+  assert.ok(lotRequests.has('Daimon') && lotRequests.has('Eros'));
+  assert.deepEqual(missingLotResources,[]);
+  await page.getByRole('button',{name:'Transiti',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Nascondi kleroi dal grafico'}).isDisabled(),true);
+  await page.getByText('Kleroi sospesi: usa un tema aggiornato senza confronto.').waitFor();
+  await page.getByRole('button',{name:'Tema',exact:true}).click();
+  assert.equal(await filter.inputValue(),'planetary');
+  await page.getByRole('button',{name:'Nascondi kleroi dal grafico'}).click();
   const initialCalls=await page.evaluate(()=>globalThis.starChartCalls);
   await page.getByRole('button',{name:'Avanti nel tempo'}).click();
   await page.waitForFunction(previous=>globalThis.starChartCalls>previous,initialCalls);
@@ -203,12 +232,16 @@ try {
   await page.getByRole('button',{name:'Usa cielo attuale'}).click();
   await page.getByText('Confronto: Cielo attuale',{exact:false}).waitFor();
   await canvas.waitFor({state:'visible',timeout:45000});
-  const transitWithPreference=await canvas.screenshot();
+  // The previous chart remains visible while the renderer replaces the scene.
+  await page.waitForTimeout(1000);
+  const transitWithPreference=await captureWheel();
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await stars.getByRole('button',{name:'Nascondi stelle dal grafico'}).click();
   await menu.getByRole('button',{name:'Grafico'}).click();
   await canvas.waitFor({state:'visible',timeout:45000});
-  assert.equal((await canvas.screenshot()).equals(transitWithPreference),true,'star markers must be suspended for transits');
+  await page.waitForTimeout(1000);
+  const transitWithoutPreference=await captureWheel();
+  assert.equal(transitWithoutPreference.equals(transitWithPreference),true,'star markers must be suspended for transits');
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await stars.getByRole('button',{name:'Mostra stelle sul grafico'}).click();
   await menu.getByRole('button',{name:'Grafico'}).click();
@@ -216,12 +249,14 @@ try {
   await page.getByLabel('Tema di confronto salvato').selectOption('11111111-1111-4111-8111-111111111111');
   await page.getByText('Confronto: Confronto fittizio',{exact:false}).waitFor();
   await canvas.waitFor({state:'visible',timeout:45000});
-  const synastryWithPreference=await canvas.screenshot();
+  await page.waitForTimeout(1000);
+  const synastryWithPreference=await captureWheel();
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await stars.getByRole('button',{name:'Nascondi stelle dal grafico'}).click();
   await menu.getByRole('button',{name:'Grafico'}).click();
   await canvas.waitFor({state:'visible',timeout:45000});
-  assert.equal((await canvas.screenshot()).equals(synastryWithPreference),true,'star markers must be suspended for synastry');
+  await page.waitForTimeout(1000);
+  assert.equal((await captureWheel()).equals(synastryWithPreference),true,'star markers must be suspended for synastry');
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await stars.getByRole('button',{name:'Mostra stelle sul grafico'}).click();
   await menu.getByRole('button',{name:'Grafico'}).click();

@@ -33,6 +33,7 @@ import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
 import {fixedStarChartContact,visibleDodecatemoriaLongitudes,visibleNatalLongitudes,type StarChartContact} from './astro/fixed-star-contacts';
 import {chartLots} from './astro/chart-lots';
+import {filterWheelKleroi,type KleroiFilter} from './astro/kleroi-wheel';
 import {previousNewMoon} from './native/previous-new-moon';
 import type {PreviousNewMoon} from './native/previous-new-moon-contract';
 
@@ -437,6 +438,17 @@ export class AppComponent implements OnInit, OnDestroy {
     return data ? dodecatemoriaRows(data,this.effectiveHouse()) : [];
   });
   readonly showChartLots=signal(false);
+  readonly showWheelKleroi=signal(false);
+  readonly wheelKleroiFilter=signal<KleroiFilter>('all');
+  setWheelKleroiFilter(value:string):void {
+    if(value==='all' || value==='principal' || value==='planetary') this.wheelKleroiFilter.set(value);
+  }
+  readonly wheelKleroi=computed(()=>{
+    const result=this.chartResult();
+    if(!this.showWheelKleroi() || this.mode()!=='natal' || this.chartDataOutdated() || result?.kind!=='ready') return [];
+    const lots=chartLots(buildTemaRenderData(result.chart,this.chartUtc()),this.selectedHouse(),true);
+    return filterWheelKleroi(lots?.kleroi ?? [],this.wheelKleroiFilter());
+  });
   private readonly previousNewMoonSnapshot=signal<{chart:ChartCalculationResult;utcIso:string;result:PreviousNewMoon}|null>(null);
   readonly previousNewMoonResult=computed(()=>{
     const saved=this.previousNewMoonSnapshot();
