@@ -35,9 +35,9 @@ h2 { font-size: 16px; margin: 0 0 5px; font-weight: 650; }
 .fixed-stars { margin: 12px 0; }
 .fixed-stars label { display:grid; gap:8px; margin:14px 0; font-size:14px; }
 .fixed-stars input { box-sizing:border-box; max-width:100%; min-height:44px; color:var(--text); font:inherit; }
-.fixed-stars input[type='search'], .fixed-stars input[type='number'] { width:100%; padding:10px; background:var(--surface); border:1px solid var(--border); border-radius:9px; }
-.fixed-stars .magnitude-unknown { display:flex; align-items:center; min-height:44px; }
-.fixed-stars .magnitude-unknown input { width:20px; height:20px; min-height:20px; flex:0 0 20px; accent-color:var(--accent); }
+.fixed-stars input[type='search'], .fixed-stars input[type='number'], .fixed-stars select { box-sizing:border-box; width:100%; min-height:44px; padding:10px; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:9px; font:inherit; }
+.fixed-stars .magnitude-unknown, .fixed-stars .star-toggle { display:flex; align-items:center; min-height:44px; }
+.fixed-stars .magnitude-unknown input, .fixed-stars .star-toggle input { width:20px; height:20px; min-height:20px; flex:0 0 20px; accent-color:var(--accent); }
 .fixed-stars summary { cursor:pointer; padding:8px 0; }
 .fixed-stars dl { display:grid; grid-template-columns:1fr auto; gap:6px 12px; text-align:left; }
 .fixed-stars dd { margin:0; text-align:right; }
