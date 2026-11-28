@@ -30,6 +30,8 @@ The host exposes `runtime_info`, `calculate_chart`, an experimental fixed-star c
 
 The [Android archive](ARCHIVE_CORE_EXPERIMENT.md) adapts the desktop core, encrypts the entire in-memory database and keeps its data key wrapped by Android Keystore. Its bounded IPC stores chart inputs, not calculated snapshots. There is one device-local archive and no profile or recovery mechanism; iOS remains unimplemented.
 
+For iOS only, the new-chart form can calculate without archive IPC. A bounded list of up to 20 temporary chart snapshots remains in Angular memory for reopening and comparison and is discarded on reload or process termination. This experimental path has synthetic browser coverage and is not persistent storage, a Keychain integration or iOS device validation. Android continues to save the inputs before calculation.
+
 ## Reuse policy
 
 - **virgostars-desktop:** share verified DTOs, Rust ports and security principles; do **not** copy experimental desktop UI wholesale. Mobile UI is touch-first.

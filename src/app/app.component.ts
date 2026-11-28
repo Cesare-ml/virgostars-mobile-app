@@ -176,7 +176,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   async confirmArchiveUpdate():Promise<void> {this.pendingArchiveUpdate.set(false);await this.saveArchivedChart();}
   openElective():void {
-    if(this.calculating() || this.overlayBusy() || !this.chartPlace || this.chartResult()?.kind!=='ready') return;
+    if(this.runtime()==='ios' || this.calculating() || this.overlayBusy() || !this.chartPlace || this.chartResult()?.kind!=='ready') return;
     this.pauseLiveSky();
     this.electiveName=`${this.locale()==='it' ? 'Elettiva' : 'Election'} ${this.utc.replace('T',' ')}`;
     this.electiveOpen.set(true);
@@ -249,6 +249,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if(this.destroyed || generation!==this.startupGeneration || this.chartResult()!==previous || this.chartPlace!==place || this.chartUtc()!==utcIso) return;
       if(result.kind!=='ready') {this.refreshChartError.set(true);return;}
       this.chartResult.set(result);
+      this.sessionCharts.update(charts=>charts.map(chart=>chart.result===previous ? {...chart,result} : chart));
       this.selectedHouse.update(house=>result.chart.houses.find(item=>item.id===house)?.id ?? result.chart.houses[0]?.id ?? null);
       if(!result.chart.bodies.some(body=>body.id===this.selectedPlanet())) this.selectedPlanet.set(null);
       const base=this.navigationBase();if(base?.result===previous) this.navigationBase.set({...base,result});
@@ -449,6 +450,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private holdTimer:ReturnType<typeof setTimeout>|undefined;
   private holdGeneration=0;
   readonly sessionCharts = signal<readonly SessionChart[]>([]);
+  readonly pendingSessionDelete = signal<number|null>(null);
   sessionName = '';
   private nextSessionId = 1;
   private chartPlace: ChartPlace | null = null;
@@ -548,6 +550,7 @@ export class AppComponent implements OnInit, OnDestroy {
   async calculate(navigating = false, destination?: ChartPlace): Promise<void> {
     if(this.ephemerisBusy()) return;
     const fromNewChart=this.tab()==='new-chart';
+    if(fromNewChart && !this.runtime()) return;
     if (!navigating) {this.pauseLiveSky();++this.startupGeneration;}
     if (this.calculating() || this.overlayBusy() || (!navigating && this.archiveBusy())) return;
     this.pendingArchiveUpdate.set(false);
@@ -574,7 +577,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const utcIso = resolved.utcIso;
       let savedId:string|null=null;
-      if (fromNewChart) {
+      if (fromNewChart && this.runtime() !== 'ios') {
         const place=this.chosenPlace;
         const label=place && place.latitude===lat && place.longitude===lng && (!place.zone || place.zone===this.timezone.trim()) && this.placeQuery()===placeLabel(place) ? this.placeQuery() : '';
         const data={name:Array.from(this.chartInputName.trim()).slice(0,80).join(''),utcIso,timeZone:this.timezone.trim(),
@@ -791,12 +794,13 @@ export class AppComponent implements OnInit, OnDestroy {
   saveSessionChart(): void {
     this.pauseLiveSky();
     const result = this.chartResult();
-    if (this.calculating() || result?.kind !== 'ready' || !this.chartPlace) return;
+    if (this.runtime() !== 'ios' || this.sessionCharts().length >= 20 || this.calculating() || this.overlayBusy() || this.ephemerisBusy() || result?.kind !== 'ready' || !this.chartPlace) return;
     const id = this.nextSessionId++;
     const name = this.sessionName.trim().slice(0, 80) || `${this.locale() === 'it' ? 'Tema' : 'Chart'} ${id}`;
     this.sessionCharts.update(charts => [...charts, {id, name, utcIso: this.chartUtc(), place: {...this.chartPlace!}, result, house: this.selectedHouse()}]);
     this.sessionName = '';
   }
+  sessionChartOutdated(chart:SessionChart):boolean {this.outdatedRevision();return this.outdatedCharts.has(chart.result);}
   restoreSessionChart(chart: SessionChart, stayOnHome = false): void {
     this.pauseLiveSky();
     if (this.ephemerisBusy() || this.calculating() || this.overlayBusy()) return;
@@ -835,6 +839,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   removeSessionChart(id: number): void {
     this.sessionCharts.update(charts => charts.filter(chart => chart.id !== id));
+    this.pendingSessionDelete.set(null);
     if (this.overlay()?.sessionId === id) this.overlay.set(null);
   }
   setChartSettings(settings: ChartSettings): void {
