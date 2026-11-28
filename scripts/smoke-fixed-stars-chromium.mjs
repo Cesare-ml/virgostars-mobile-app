@@ -46,6 +46,10 @@ try {
       if(command==='ephemeris_import_begin') {if(args.kind!==undefined && args.kind!=='stars')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
       if(command==='ephemeris_import_chunk' || command==='ephemeris_import_cancel')return null;
       if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;return null;}
+      if(command==='previous_new_moon') {
+        if(globalThis.deferMoon){globalThis.deferMoon=false;await new Promise(resolve=>{globalThis.finishMoon=resolve;});}
+        return {protocolVersion:1,status:'ok',julianDayUt:args.request.julianDayUt-5,longitudeDeg:285};
+      }
       if(command==='calculate_fixed_stars') {
         if(globalThis.deferStars){globalThis.deferStars=false;await new Promise(resolve=>{globalThis.finishStars=resolve;});}
         if(!globalThis.starCatalogInstalled)return {protocolVersion:1,status:'catalog_missing',catalog:'none',unavailableCount:0,stars:[]};
@@ -69,9 +73,41 @@ try {
   assert.match(await lots.innerText(),/Daimon/);
   assert.match(await lots.innerText(),/Tyche/);
   assert.match(await lots.innerText(),/Padre[\s\S]*ASC\+SOLE-SATURNO/);
-  assert.match(await lots.innerText(),/luna nuova precedente non è disponibile/);
+  assert.match(await lots.innerText(),/finché non viene calcolata/);
   await lots.getByLabel('Gruppo formule').selectOption('4');
-  assert.equal(await lots.getByText('esito',{exact:true}).count(),0);
+  assert.equal(await lots.locator('li').filter({hasText:'esito'}).count(),0);
+  await lots.getByRole('button',{name:'Calcola luna nuova precedente'}).click();
+  await lots.getByText('Luna nuova precedente calcolata con il provider locale; risultato sperimentale.').waitFor();
+  assert.equal(await lots.locator('li').filter({hasText:'esito'}).count(),1);
+  await lots.getByLabel('Gruppo formule').selectOption('8');
+  assert.equal(await lots.locator('li').filter({hasText:'tempo della morte'}).count(),1);
+  // A new chart discards a ready lunar result, even when the synthetic JD repeats.
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  const beforeMoonChange=await page.evaluate(()=>globalThis.starChartCalls);
+  await page.getByRole('button',{name:'Avanti nel tempo'}).click();
+  await page.waitForFunction(previous=>globalThis.starChartCalls>previous,beforeMoonChange);
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  assert.match(await lots.innerText(),/finché non viene calcolata/);
+  assert.equal(await lots.locator('li').filter({hasText:'tempo della morte'}).count(),0);
+  // A delayed response from an earlier chart must not populate the new chart.
+  await page.evaluate(()=>{globalThis.deferMoon=true;});
+  await lots.getByRole('button',{name:'Calcola luna nuova precedente'}).click();
+  await page.waitForFunction(()=>typeof globalThis.finishMoon==='function');
+  const earlyBottom=page.getByRole('navigation',{name:'Navigation'});
+  await earlyBottom.getByRole('button',{name:'Opzioni'}).click();
+  await page.getByRole('button',{name:'Effemeridi DE441'}).click();
+  assert.equal(await page.getByLabel('Importa file DE441').isDisabled(),true);
+  await earlyBottom.getByRole('button',{name:'Carta'}).click();
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  const beforeDelayedMoon=await page.evaluate(()=>globalThis.starChartCalls);
+  await page.getByRole('button',{name:'Avanti nel tempo'}).click();
+  await page.waitForFunction(previous=>globalThis.starChartCalls>previous,beforeDelayedMoon);
+  await page.evaluate(()=>globalThis.finishMoon());
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  await lots.getByRole('button',{name:'Calcola luna nuova precedente'}).waitFor({state:'visible'});
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.lots-card button')).some(b=>b.textContent.includes('Calcola luna nuova precedente') && !b.disabled));
+  assert.match(await lots.innerText(),/finché non viene calcolata/);
+  assert.equal(await lots.locator('li').filter({hasText:'tempo della morte'}).count(),0);
   await lots.getByLabel('Gruppo formule').selectOption('essentials');
   await lots.getByRole('button',{name:'Nascondi risultati'}).click();
   const stars=page.locator('.fixed-stars');
@@ -211,6 +247,10 @@ try {
   assert.match(await stars.locator('li').innerText(),/Example 119/);
   await menu.getByRole('button',{name:'Grafico'}).click();
   await page.getByText('Confronto: Cielo attuale',{exact:false}).waitFor();
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  await lots.getByRole('button',{name:'Mostra risultati'}).click();
+  await lots.getByRole('button',{name:'Calcola luna nuova precedente'}).click();
+  await lots.getByText('Luna nuova precedente calcolata con il provider locale; risultato sperimentale.').waitFor();
   await bottom.getByRole('button',{name:'Opzioni'}).click();
   await page.getByRole('button',{name:'Effemeridi DE441'}).click();
   await page.evaluate(()=>{globalThis.failStarImport=false;});
@@ -230,6 +270,8 @@ try {
   await menu.getByRole('button',{name:'Strumenti'}).click();
   assert.equal(await stars.locator('li').count(),0);
   assert.equal(await stars.getByRole('button',{name:'Calcola stelle del tema'}).isDisabled(),true);
+  assert.equal(await lots.getByText('Luna nuova precedente calcolata con il provider locale; risultato sperimentale.').count(),0);
+  assert.match(await lots.innerText(),/Risultati non disponibili/);
   await page.evaluate(()=>{globalThis.failChart=true;});
   await refresh.click();
   await page.getByText('Ricalcolo non disponibile: il tema precedente è conservato.').waitFor();
@@ -244,6 +286,7 @@ try {
   await refresh.click();
   await refresh.waitFor({state:'detached'});
   await menu.getByRole('button',{name:'Strumenti'}).click();
+  assert.match(await lots.innerText(),/finché non viene calcolata/);
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
   assert.match(await stars.locator('li').innerText(),/Example 119/);
   await input.setInputFiles(file);

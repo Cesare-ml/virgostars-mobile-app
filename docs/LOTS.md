@@ -17,12 +17,31 @@ Missing optional planets omit the affected kleroi. The Arabic parts require
 the seven traditional planets plus Tyche and Daimon; if those facts are missing,
 the kleroi that can be computed remain visible and the parts are unavailable.
 
-Mobile currently does not supply a preceding new-moon longitude. Consequently
-the two Regolo formulas needing that value are omitted, with an on-screen
-notice; no lunar position is guessed. Changing the chart or house system
-recomputes from the selected facts. When ephemeris data has been replaced and
-the displayed chart is stale, recalculate before viewing these results.
-No additional chart data is persisted by this list.
+The two formulas requiring a preceding new moon are omitted until the user
+requests its calculation. The local default VirgoStars-Ephemeris provider
+supplies apparent geocentric Sun/Moon longitudes and rates to the shared
+`VirgoStars-Event-Ephemeris` candidate generator pinned in `Cargo.toml`. It
+searches the preceding 35 days in six-hour steps and returns the midpoint of a
+bracket at most one second wide; this bracket width is **not** an accuracy
+guarantee. UTC is treated as UT1 by the existing provider, and the provider's
+TDB-day rates are used for the generator's direction checks. Coverage, time
+policy and the externally supplied DE441 data can make the search unavailable;
+the optional Swiss provider is not supported by this command. No fallback or
+guessed lunar longitude is used.
+
+One search runs at a time on a native worker. The provider lock is held through
+the search so an ephemeris replacement cannot mix data. The in-memory result is
+associated with the current chart and discarded on chart change or data
+replacement; late responses are ignored. The ephemeris importer is disabled
+during the search. Changing the selected house recomputes the list using the
+same lunar result. No additional chart data is persisted by this list.
+
+On 28 November 2026 a local test with an externally supplied DE441 slice
+compared the January 6, February 5 and March 6, 2000 new moons against the
+[NASA GSFC minute-rounded UT table](https://eclipse.gsfc.nasa.gov/phase/phases1901.html).
+The absolute differences were 21.6, 15.9 and 17.5 seconds respectively; the
+test tolerance was 10 minutes. These three dates are limited evidence, not a
+precision claim for the full supported time range or for other data sources.
 
 The shared methods and mobile adapters have synthetic compatibility tests;
 these do not independently validate astronomy, physical-device behavior or

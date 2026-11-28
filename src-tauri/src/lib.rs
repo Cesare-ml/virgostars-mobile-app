@@ -2,6 +2,7 @@
 use serde::Serialize;
 mod chart_calculation;
 mod fixed_stars;
+mod previous_new_moon;
 #[cfg(feature = "android-login-experimental")]
 #[allow(dead_code)]
 mod android_login_attempt;
@@ -97,35 +98,35 @@ pub fn run() {
             Ok(())
         });
     #[cfg(all(feature = "virgostars-ephemeris", not(feature = "swiss-ephemeris"), target_os = "android", feature = "archive-mobile", not(feature = "android-account-ui-experimental")))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars,
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon,
         ephemeris_import::ephemeris_status, ephemeris_import::ephemeris_import_begin,
         ephemeris_import::ephemeris_import_chunk, ephemeris_import::ephemeris_import_finish,
         ephemeris_import::ephemeris_import_cancel, android_archive::chart_archive, android_archive::startup_preference, android_archive::device_preferences, offline_places::android::search_offline_places]);
     #[cfg(all(feature = "virgostars-ephemeris", not(feature = "swiss-ephemeris"), target_os = "android", feature = "android-account-ui-experimental"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars,
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon,
         ephemeris_import::ephemeris_status, ephemeris_import::ephemeris_import_begin,
         ephemeris_import::ephemeris_import_chunk, ephemeris_import::ephemeris_import_finish,
         ephemeris_import::ephemeris_import_cancel, android_archive::chart_archive, android_archive::startup_preference,
         android_archive::device_preferences, offline_places::android::search_offline_places, android_account_ipc::account_control]);
     #[cfg(all(feature = "virgostars-ephemeris", not(feature = "swiss-ephemeris"), target_os = "ios"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars,
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon,
         ephemeris_import::ephemeris_status, ephemeris_import::ephemeris_import_begin,
         ephemeris_import::ephemeris_import_chunk, ephemeris_import::ephemeris_import_finish,
         ephemeris_import::ephemeris_import_cancel, ios_device_preferences::device_preferences]);
     #[cfg(all(feature = "virgostars-ephemeris", not(feature = "swiss-ephemeris"), not(target_os = "ios"), not(all(target_os = "android", feature = "archive-mobile"))))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars,
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon,
         ephemeris_import::ephemeris_status, ephemeris_import::ephemeris_import_begin,
         ephemeris_import::ephemeris_import_chunk, ephemeris_import::ephemeris_import_finish,
         ephemeris_import::ephemeris_import_cancel]);
     #[cfg(all(any(not(feature = "virgostars-ephemeris"), feature = "swiss-ephemeris"), target_os = "android", feature = "archive-mobile", not(feature = "android-account-ui-experimental")))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, android_archive::chart_archive, android_archive::startup_preference, android_archive::device_preferences, offline_places::android::search_offline_places]);
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon, android_archive::chart_archive, android_archive::startup_preference, android_archive::device_preferences, offline_places::android::search_offline_places]);
     #[cfg(all(any(not(feature = "virgostars-ephemeris"), feature = "swiss-ephemeris"), target_os = "android", feature = "android-account-ui-experimental"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, android_archive::chart_archive,
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon, android_archive::chart_archive,
         android_archive::startup_preference, android_archive::device_preferences, offline_places::android::search_offline_places, android_account_ipc::account_control]);
     #[cfg(all(any(not(feature = "virgostars-ephemeris"), feature = "swiss-ephemeris"), target_os = "ios"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, ios_device_preferences::device_preferences]);
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon, ios_device_preferences::device_preferences]);
     #[cfg(all(any(not(feature = "virgostars-ephemeris"), feature = "swiss-ephemeris"), not(target_os = "ios"), not(all(target_os = "android", feature = "archive-mobile"))))]
-    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars]);
+    let builder = builder.invoke_handler(tauri::generate_handler![runtime_info, chart_calculation::calculate_chart, fixed_stars::calculate_fixed_stars, previous_new_moon::previous_new_moon]);
     builder
         .run(tauri::generate_context!())
         .expect("failed to start VirgoStars Mobile");

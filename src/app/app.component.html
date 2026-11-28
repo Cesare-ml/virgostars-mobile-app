@@ -158,7 +158,14 @@
                 <ul class="lots-list">@for (lot of lots.kleroi; track lot.name) { <li><span>{{ lot.name }}</span><span>{{ formatPosition(lot.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(lot.signIndex)" [alt]="zodiacNames[locale()][lot.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ lot.house ?? '—' }}</span></li> }</ul>
                 <h3>{{ locale() === 'it' ? 'Parti arabe' : 'Arabic parts' }}</h3>
                 @if (lots.parts) {
-                  <p>{{ locale() === 'it' ? 'La luna nuova precedente non è disponibile: le formule che la richiedono sono omesse.' : 'The previous new moon is unavailable: formulas that require it are omitted.' }}</p>
+                  @if (previousNewMoonResult()?.kind === 'ready') {
+                    <p role="status">{{ locale() === 'it' ? 'Luna nuova precedente calcolata con il provider locale; risultato sperimentale.' : 'Previous new moon calculated with the local provider; experimental result.' }}</p>
+                  } @else {
+                    <p>{{ locale() === 'it' ? 'Le formule che richiedono la luna nuova precedente sono omesse finché non viene calcolata.' : 'Formulas requiring the previous new moon are omitted until it is calculated.' }}</p>
+                    <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadPreviousNewMoon()">{{ locale() === 'it' ? 'Calcola luna nuova precedente' : 'Calculate previous new moon' }}</button>
+                    @if (previousNewMoonBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo luna nuova…' : 'Calculating new moon…' }}</p> }
+                    @if (previousNewMoonResult(); as moon) { @if (moon.kind !== 'ready') { <p role="alert">{{ locale() === 'it' ? 'Luna nuova non disponibile: verifica provider e copertura dei dati.' : 'New moon unavailable: check provider and data coverage.' }}</p> } }
+                  }
                   <label>{{ locale() === 'it' ? 'Gruppo formule' : 'Formula group' }} <select [value]="arabicPartsGroup()" (change)="setArabicPartsGroup($any($event.target).value)"><option value="essentials">{{ locale() === 'it' ? 'Essenziali' : 'Essential' }}</option>@for (house of arabicHouseGroups; track house) { <option [value]="house">Abu Mashar · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ house }}</option> }</select></label>
                   <ul class="lots-list">@for (part of arabicPartsRows(); track $index) { <li><span>{{ part.name }}<small>{{ part.formula }}</small></span><span>{{ formatPosition(part.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(part.signIndex)" [alt]="zodiacNames[locale()][part.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ part.house ?? '—' }}</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna formula disponibile.' : 'No formula available.' }}</li> }</ul>
                 } @else { <p role="status">{{ locale() === 'it' ? 'Parti arabe non disponibili: mancano pianeti richiesti.' : 'Arabic parts unavailable: required planets are missing.' }}</p> }
@@ -171,7 +178,7 @@
             <label>{{ locale() === 'it' ? 'Catalogo stelle (JSON)' : 'Star catalog (JSON)' }} <input type="file" accept=".json,application/json" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event,'stars')"></label>
             @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress><button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
             @if (starImportResult(); as outcome) { <p role="status">{{ outcome === 'imported' ? (locale() === 'it' ? 'Catalogo installato. Calcola le stelle.' : 'Catalog installed. Calculate the stars.') : outcome === 'cancelled' ? (locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.') : (locale() === 'it' ? 'Importazione non riuscita: il catalogo precedente è conservato.' : 'Import failed: the previous catalog was retained.') }}</p> }
-            <button type="button" class="secondary" [disabled]="fixedStarsBusy() || ephemerisBusy() || chartDataOutdated()" (click)="loadFixedStars()">{{ locale() === 'it' ? 'Calcola stelle del tema' : 'Calculate chart stars' }}</button>
+            <button type="button" class="secondary" [disabled]="fixedStarsBusy() || previousNewMoonBusy() || ephemerisBusy() || chartDataOutdated()" (click)="loadFixedStars()">{{ locale() === 'it' ? 'Calcola stelle del tema' : 'Calculate chart stars' }}</button>
             @if (fixedStarsBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo stelle…' : 'Calculating stars…' }}</p> }
             @if (fixedStarsResult(); as stars) {
               @if (stars.kind === 'ready') {

@@ -33,6 +33,8 @@ import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
 import {fixedStarChartContact,visibleDodecatemoriaLongitudes,visibleNatalLongitudes,type StarChartContact} from './astro/fixed-star-contacts';
 import {chartLots} from './astro/chart-lots';
+import {previousNewMoon} from './native/previous-new-moon';
+import type {PreviousNewMoon} from './native/previous-new-moon-contract';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -228,7 +230,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly ephemerisProgress = signal(0);
   readonly ephemerisResult = signal<ImportResult | ''>('');
   readonly starImportResult = signal<ImportResult | ''>('');
-  readonly ephemerisImportBlocked = computed(()=>this.ephemerisBusy() || this.fixedStarsBusy() || this.calculating() || this.overlayBusy() || this.startupBusy() || this.liveSkyBusy());
+  readonly previousNewMoonBusy=signal(false);
+  readonly ephemerisImportBlocked = computed(()=>this.ephemerisBusy() || this.previousNewMoonBusy() || this.fixedStarsBusy() || this.calculating() || this.overlayBusy() || this.startupBusy() || this.liveSkyBusy());
   private readonly outdatedCharts = new WeakSet<object>();
   private readonly outdatedRevision = signal(0);
   readonly chartDataOutdated = computed(()=>{this.outdatedRevision();const chart=this.chartResult();return !!chart && this.outdatedCharts.has(chart);});
@@ -419,7 +422,7 @@ export class AppComponent implements OnInit, OnDestroy {
   async loadFixedStars():Promise<void> {
     this.pauseLiveSky();
     const chart=this.chartResult(),utcIso=this.chartUtc(),place=this.chartPlace,generation=this.startupGeneration;
-    if(chart?.kind!=='ready' || !place || this.chartDataOutdated() || this.fixedStarsBusy() || this.ephemerisBusy()) return;
+    if(chart?.kind!=='ready' || !place || this.chartDataOutdated() || this.fixedStarsBusy() || this.previousNewMoonBusy() || this.ephemerisBusy()) return;
     this.fixedStarsBusy.set(true);
     try {
       const result=await fixedStars({utcIso,latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6)});
@@ -434,6 +437,23 @@ export class AppComponent implements OnInit, OnDestroy {
     return data ? dodecatemoriaRows(data,this.effectiveHouse()) : [];
   });
   readonly showChartLots=signal(false);
+  private readonly previousNewMoonSnapshot=signal<{chart:ChartCalculationResult;utcIso:string;result:PreviousNewMoon}|null>(null);
+  readonly previousNewMoonResult=computed(()=>{
+    const saved=this.previousNewMoonSnapshot();
+    return saved && saved.chart===this.chartResult() && saved.utcIso===this.chartUtc() && !this.chartDataOutdated() ? saved.result : null;
+  });
+  async loadPreviousNewMoon():Promise<void> {
+    this.pauseLiveSky();
+    const chart=this.chartResult(),utcIso=this.chartUtc(),generation=this.startupGeneration;
+    if(chart?.kind!=='ready' || this.chartDataOutdated() || this.ephemerisImportBlocked()) return;
+    this.previousNewMoonSnapshot.set(null);this.previousNewMoonBusy.set(true);
+    try {
+      const result=await previousNewMoon(chart.chart.julianDayUt);
+      if(!this.destroyed && this.chartResult()===chart && this.chartUtc()===utcIso &&
+          this.startupGeneration===generation && !this.chartDataOutdated())
+        this.previousNewMoonSnapshot.set({chart,utcIso,result});
+    } finally {this.previousNewMoonBusy.set(false);}
+  }
   readonly arabicPartsGroup=signal('essentials');
   readonly arabicHouseGroups=Array.from({length:12},(_,index)=>index+1);
   setArabicPartsGroup(value:string):void {
@@ -442,7 +462,9 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly chartLotsResult=computed(()=>{
     const result=this.chartResult();
     if(!this.showChartLots() || this.chartDataOutdated() || result?.kind!=='ready') return null;
-    return chartLots(buildTemaRenderData(result.chart,this.chartUtc()),this.selectedHouse(),true);
+    const moon=this.previousNewMoonResult();
+    return chartLots(buildTemaRenderData(result.chart,this.chartUtc()),this.selectedHouse(),true,
+      moon?.kind==='ready' ? moon.longitudeDeg : undefined);
   });
   readonly arabicPartsRows=computed(()=>{
     const parts=this.chartLotsResult()?.parts,group=this.arabicPartsGroup();
