@@ -43,7 +43,12 @@ const expression=`(async()=>{
     await wait(()=>/Confronto → tema|Comparison → chart/.test(document.querySelector('.comparison-aspects')?.textContent || ''));
     if(!document.querySelector('.comparison-aspects li'))throw Error('Synastry aspect rows missing');
     await click(panel(),['Pianeti','Planets']);
-    await wait(()=>[...document.querySelectorAll('h2')].some(h=>/Pianeti nelle case di sinastria|Planets in synastry houses/.test(h.textContent)));
+    const houseHeading=await wait(()=>[...document.querySelectorAll('h2')].find(h=>/Pianeti nelle case di sinastria|Planets in synastry houses/.test(h.textContent)));
+    const houseCard=houseHeading.closest('section');
+    const hasHouse=()=>[...houseCard.querySelectorAll('li')].some(li=>/(Casa|House) (?:[1-9]|1[0-2])\\b/.test(li.textContent));
+    await wait(hasHouse);
+    await click(houseCard,['Tema → confronto','Chart → comparison']);
+    await wait(()=>button(houseCard,['Tema → confronto','Chart → comparison'])?.getAttribute('aria-pressed')==='true' && hasHouse());
     return {provider:sample.provider.id,transits:true,synastry:true,directions:true,housePlacements:true};
   } finally {
     const deleted=await invoke('chart_archive',{request:{protocolVersion:1,operation:'delete',id}});
