@@ -124,7 +124,8 @@ try {
   await page.reload();
   await page.getByRole('heading',{name:'Alfa fittizia'}).waitFor({timeout:45000});
   assert.match(await page.locator('.chart-heading').innerText(),/01\/01\/2000 12:04/);
-  assert.doesNotMatch(await page.locator('body').innerText(),/Transiti|Sinastria/);
+  assert.equal(await page.getByRole('button',{name:'Tema',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await page.getByText('Confronto:',{exact:false}).count(),0);
   await page.getByRole('button',{name:'Opzioni',exact:true}).click();
   await page.getByRole('button',{name:'Avvio',exact:true}).click();
   await page.getByText('Cielo del momento').click();

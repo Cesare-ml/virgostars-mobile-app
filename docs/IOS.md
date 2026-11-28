@@ -32,6 +32,8 @@ The GitHub job sets `VIRGOSTARS_IOS_CI=1` to stage **locally generated open-font
 
 **Limitations:** the iOS chart archive is not implemented with Apple Keychain; experimental non-personal display settings use app data files and still require device and backup testing. Native offline city search is not available, DE441/USNO/Chiron ephemerides are not included, and WKWebView gestures/performance, file import and device lifecycles still need testing. With no imported ephemeris data, the default calculation provider reports unavailable. A successful CI compilation does **not** prove the live-sky MVP works on a physical iPhone.
 
+The experimental new-chart form can calculate using manually entered coordinates and time zone after compatible ephemeris data is supplied. It does not save the result: Tools can add up to 20 charts to an in-memory list for reopening, transits and synastry while the app remains open. Closing or reloading the app loses that list; it is not a Keychain-backed archive, backup or recovery mechanism. A synthetic browser fixture verifies this flow and the Android save-first behavior separately; iPhone file import and device behavior remain unverified.
+
 ## Prepare a signed TestFlight IPA (separate Apple Developer path)
 
 The signed path is **manual only from `main`**, uses the protected `ios-distribution` GitHub Environment, and is refused unless the maintainer explicitly sets `IOS_DISTRIBUTION_APPROVED=true` after a source/artwork distribution-rights audit and iOS release QA. Never set the approval merely to make CI green.
