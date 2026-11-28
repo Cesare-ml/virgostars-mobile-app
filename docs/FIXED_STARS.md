@@ -1,0 +1,26 @@
+# Fixed stars — experimental local list
+
+The Tools panel accepts a user-supplied Desktop-compatible JSON catalogue with
+schema `virgostars-desktop-stars/1`, then calculates a searchable list for the
+current chart with the default VirgoStars-Ephemeris provider and a separately
+supplied DE441 kernel. No star catalogue or ephemeris is bundled or downloaded.
+The optional Swiss provider does not implement this command. Chart markers,
+stellar contacts and interpretations are not implemented by this list.
+
+The native importer bounds the catalogue to 8 MiB and 2,048 records and
+validates it before replacing the installed copy. A failed import preserves the
+previous catalogue. The file is stored in app-private storage, not the encrypted
+chart archive; catalogue interpretations are validated but are not returned to
+the interface. The format and provenance of supplied data remain the user's
+responsibility. A missing or invalid catalogue is reported without fallback.
+
+Positions with only approximate ecliptic input, or where solar deflection was
+omitted because of occultation, are marked approximate. The list displays at
+most 100 matches and reports omitted calculation results. Changing the chart or
+successfully replacing calculation data invalidates the previous result.
+
+Tests include fictional catalogues, a synthetic Chromium interaction test and a
+local real-DE441 calculation of one fictional star with two observer locations.
+They do not certify astronomical accuracy, catalogue rights, iOS on-device
+behavior or Android hardware behavior. See the provider and data limitations in
+[EPHEMERIS_INTEGRATION.md](EPHEMERIS_INTEGRATION.md).

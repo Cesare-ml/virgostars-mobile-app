@@ -28,6 +28,8 @@ import {chartElements} from './astro/elements';
 import {chartHeaderTime} from './astro/chart-header';
 import {pointGlyph,zodiacGlyph} from './astro/glyph-paths';
 import {SETTINGS_ENTRIES,filterSettings,type SettingsPage} from './settings-menu';
+import {fixedStars} from './native/fixed-stars';
+import type {FixedStarsResult} from './native/fixed-stars-contract';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -222,26 +224,29 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly ephemerisBusy = signal(false);
   readonly ephemerisProgress = signal(0);
   readonly ephemerisResult = signal<ImportResult | ''>('');
+  readonly starImportResult = signal<ImportResult | ''>('');
   private ephemerisAbort?: AbortController;
   coverageDate(julianDay:number):string {
     const date = new Date((julianDay - 2_440_587.5) * 86_400_000);
     return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '—';
   }
   async refreshEphemeris():Promise<void> { this.ephemeris.set(await ephemerisStatus()); }
-  async selectEphemeris(event:Event, kind:'de441'|'usno'|'chiron' = 'de441'):Promise<void> {
+  async selectEphemeris(event:Event, kind:'de441'|'usno'|'chiron'|'stars' = 'de441'):Promise<void> {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
-    if (!files.length || this.ephemerisBusy()) return;
+    if (!files.length || this.ephemerisBusy() || this.fixedStarsBusy()) return;
     const usno=kind === 'usno' ? usnoSelection(files) : null;
     if (kind === 'usno' && !usno) { this.ephemerisResult.set('missing_usno_files'); return; }
     const file=usno?.blob ?? files[0];
     this.ephemerisBusy.set(true); this.ephemerisProgress.set(0); this.ephemerisResult.set('');
+    if(kind==='stars') this.starImportResult.set('');
     const abort = new AbortController(); this.ephemerisAbort = abort;
     try {
-      const spec=kind === 'usno' ? {kind:'usno' as const,parts:usno!.parts} : kind === 'chiron' ? {kind:'chiron' as const} : undefined;
+      const spec=kind === 'usno' ? {kind:'usno' as const,parts:usno!.parts} : kind === 'chiron' ? {kind:'chiron' as const} : kind === 'stars' ? {kind:'stars' as const} : undefined;
       const result = await importEphemeris(file, abort.signal, n => this.ephemerisProgress.set(Math.round(n * 100)), undefined, spec);
-      this.ephemerisResult.set(result);
+      if(result==='imported') this.fixedStarsSnapshot.set(null);
+      if(kind==='stars') this.starImportResult.set(result); else this.ephemerisResult.set(result);
       await this.refreshEphemeris();
     } finally { this.ephemerisAbort = undefined; this.ephemerisBusy.set(false); }
   }
@@ -318,6 +323,29 @@ export class AppComponent implements OnInit, OnDestroy {
   });
   selectDodecatemoriaPoint(value:string):void {
     if(value==='tutti' || this.availableDodecatemoriaPoints().includes(value)) this.dodecatemoriaPoint.set(value);
+  }
+  readonly fixedStarsBusy=signal(false);
+  readonly fixedStarSearch=signal('');
+  private readonly fixedStarsSnapshot=signal<{chart:ChartCalculationResult;utcIso:string;result:FixedStarsResult}|null>(null);
+  readonly fixedStarsResult=computed(()=>{
+    const saved=this.fixedStarsSnapshot();
+    return saved && saved.chart===this.chartResult() && saved.utcIso===this.chartUtc() ? saved.result : null;
+  });
+  readonly matchingFixedStars=computed(()=>{
+    const result=this.fixedStarsResult(),query=this.fixedStarSearch().trim().toLocaleLowerCase();
+    if(result?.kind!=='ready') return [];
+    return result.stars.filter(star=>star.name.toLocaleLowerCase().includes(query) || star.constellation?.toLocaleLowerCase().includes(query));
+  });
+  async loadFixedStars():Promise<void> {
+    this.pauseLiveSky();
+    const chart=this.chartResult(),utcIso=this.chartUtc(),place=this.chartPlace,generation=this.startupGeneration;
+    if(chart?.kind!=='ready' || !place || this.fixedStarsBusy() || this.ephemerisBusy()) return;
+    this.fixedStarsBusy.set(true);
+    try {
+      const result=await fixedStars({utcIso,latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6)});
+      if(!this.destroyed && this.chartResult()===chart && this.chartUtc()===utcIso && this.chartPlace===place && this.startupGeneration===generation)
+        this.fixedStarsSnapshot.set({chart,utcIso,result});
+    } finally {this.fixedStarsBusy.set(false);}
   }
   readonly dodecatemoria = computed(()=>{
     const result=this.chartResult();
