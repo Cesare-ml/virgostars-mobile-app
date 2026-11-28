@@ -31,6 +31,7 @@ import {SETTINGS_ENTRIES,filterSettings,type SettingsPage} from './settings-menu
 import {fixedStars} from './native/fixed-stars';
 import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
+import {fixedStarContact,visibleNatalLongitudes,type StarContact} from './astro/fixed-star-contacts';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -361,6 +362,15 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly fixedStarSearch=signal('');
   readonly fixedStarMagnitudeLimit=signal<number|null>(null);
   readonly fixedStarsIncludeUnknownMagnitude=signal(true);
+  readonly fixedStarLongitudeOrb=signal(1);
+  readonly fixedStarAxisOrb=signal(1);
+  readonly fixedStarsContactsOnly=signal(false);
+  setFixedStarOrb(input:HTMLInputElement, kind:'longitude'|'axis'):void {
+    const target=kind==='longitude' ? this.fixedStarLongitudeOrb : this.fixedStarAxisOrb;
+    const value=input.valueAsNumber;
+    if (Number.isFinite(value) && value>=0 && value<=15) target.set(value);
+    else input.value=String(target());
+  }
   setFixedStarMagnitude(input:HTMLInputElement):void {
     if(input.value==='') {this.fixedStarMagnitudeLimit.set(null);return;}
     const value=input.valueAsNumber;
@@ -372,16 +382,32 @@ export class AppComponent implements OnInit, OnDestroy {
     const saved=this.fixedStarsSnapshot();
     return saved && saved.chart===this.chartResult() && saved.utcIso===this.chartUtc() ? saved.result : null;
   });
+  readonly fixedStarContacts=computed<Map<number,StarContact>>(()=>{
+    const result=this.fixedStarsResult(),chart=this.chartResult(),houseId=this.selectedHouse();
+    if(result?.kind!=='ready' || chart?.kind!=='ready') return new Map();
+    const data=buildTemaRenderData(chart.chart,this.chartUtc());
+    if(!data) return new Map();
+    const points=visibleNatalLongitudes(data,this.chartSettings().points);
+    const house=houseId ? data.houses[houseId] ?? null : null;
+    return new Map(result.stars.map(star=>[star.id,fixedStarContact(star,points,house,
+      this.fixedStarLongitudeOrb(),this.fixedStarAxisOrb())]));
+  });
   readonly matchingFixedStars=computed(()=>{
     const result=this.fixedStarsResult(),query=this.fixedStarSearch().trim().toLocaleLowerCase();
     if(result?.kind!=='ready') return [];
-    return result.stars.filter(star=>starWithinMagnitude(star,this.fixedStarMagnitudeLimit(),this.fixedStarsIncludeUnknownMagnitude()) &&
-      (star.name.toLocaleLowerCase().includes(query) || star.constellation?.toLocaleLowerCase().includes(query)));
+    const contacts=this.fixedStarContacts(),onlyContacts=this.fixedStarsContactsOnly();
+    return result.stars.filter(star=>{
+      const contact=contacts.get(star.id);
+      return starWithinMagnitude(star,this.fixedStarMagnitudeLimit(),this.fixedStarsIncludeUnknownMagnitude()) &&
+        (!onlyContacts || (contact?.kind==='ready' && (contact.axis!==null || contact.conjunctions.length>0))) &&
+        (star.name.toLocaleLowerCase().includes(query) || star.constellation?.toLocaleLowerCase().includes(query));
+    });
   });
   readonly displayedFixedStars=computed(()=>{
     const chart=this.chartResult(),house=this.selectedHouse();
     const cusps=chart?.kind==='ready' ? chart.chart.houses.find(item=>item.id===house)?.cuspsDeg : undefined;
-    return this.matchingFixedStars().slice(0,100).map(star=>fixedStarDisplay(star,cusps));
+    const contacts=this.fixedStarContacts();
+    return this.matchingFixedStars().slice(0,100).map(star=>({...fixedStarDisplay(star,cusps),contact:contacts.get(star.id)}));
   });
   readonly fixedStarsForWheel=computed(()=>this.showFixedStarsOnWheel() ? this.matchingFixedStars().slice(0,32)
     .map(star=>({id:star.id,longitude:star.longitudeDeg,magnitude:star.magnitude})) : []);
