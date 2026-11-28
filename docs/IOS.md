@@ -28,6 +28,12 @@ Il packaging controlla prima del caricamento: bundle ID `it.virgostars.mobile`, 
 
 The workflow checks out the mobile application and **exact pinned commits** of `astrological-charts` and `astrological-functions` alongside it, runs `npm ci`, prepares a generated synthetic renderer asset pack and OFL Noto glyph images, and builds on a GitHub macOS/Xcode runner. It also creates a disposable iPhone Simulator, installs and launches the preview, checks that the two non-personal preference files are initialized, and checks that they remain unchanged after a restart; consult the workflow run for the actual result. This is not a functional UI or physical-device test. Dependencies from sibling folders are required by the current `file:` imports in `package.json`. Update pins only after an integration build and regression test.
 
+The pinned renderer now uses development-only `sharp` 0.35.5 for synthetic
+image tooling. Its Windows clean build, offline and browser/export tests passed;
+the renderer's 28 November 2026 audit still reported 21 moderate findings in
+development tooling and none without development dependencies. The iOS run
+must be checked independently for macOS installation and build results.
+
 The GitHub job sets `VIRGOSTARS_IOS_CI=1` to stage **locally generated open-font symbols** instead of private-license VirgoStars glyphs. The desktop city catalog is Android-only, is *not* packaged for iOS and is bypassed during this preview. Tauri's `tauri.ios.conf.json` removes that resource for iOS; Android's full local database handling remains unchanged. Until the iOS place picker has a separate implementation, use manual coordinates/time-zone selection (where the UI supports it). The generated icon is validated; if the old 1024px icon is damaged, the workflow constructs a usable image from the committed official transparent mark.
 
 **Limitations:** the iOS chart archive is not implemented with Apple Keychain; experimental non-personal display settings use app data files and still require device and backup testing. Native offline city search is not available, DE441/USNO/Chiron ephemerides are not included, and WKWebView gestures/performance, file import and device lifecycles still need testing. With no imported ephemeris data, the default calculation provider reports unavailable. A successful CI compilation does **not** prove the live-sky MVP works on a physical iPhone.
