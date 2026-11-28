@@ -46,9 +46,15 @@ try {
           bodies:ids.map((id,i)=>({id,longitudeDeg:isCommon && i===0?40:i*31%360,latitudeDeg:i+0.1,distanceAu:1,longitudeSpeed:1,latitudeSpeed:0,distanceSpeed:0,rightAscensionDeg:i*31%360,declinationDeg:i,ephemerisSource:'moshier'})),
           houses:isCommon?[house('egizia')]:isDifferent?[house('koch')]:[house('egizia'),house('placido')],unavailableBodies:[],unavailableHouseSystems:[]}};
       }
-      if(command==='ephemeris_import_begin') {if(args.kind!==undefined && args.kind!=='stars')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
+      if(command==='ephemeris_import_begin') {if(args.kind!==undefined && args.kind!=='stars' && args.kind!=='synods')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
       if(command==='ephemeris_import_chunk' || command==='ephemeris_import_cancel')return null;
-      if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;return null;}
+      if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport || globalThis.failSynodImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;if(globalThis.fixtureImportKind==='synods')globalThis.synodArchiveInstalled=true;return null;}
+      if(command==='synod_events') {
+        if(globalThis.deferSynods){globalThis.deferSynods=false;await new Promise(resolve=>{globalThis.finishSynods=resolve;});}
+        if(!globalThis.synodArchiveInstalled)return {protocolVersion:1,status:'archive_missing',records:[]};
+        const at=args.request.utcMillis,start=at-86400000;
+        return {protocolVersion:1,status:'ok',records:[{body:'Mars',startMillis:start,phase:'D1',phaseStatus:'derived_from_recorded_thresholds',phaseStartsMillis:[start,start+1000,start+2000,start+3000]}]};
+      }
       if(command==='previous_new_moon') {
         if(globalThis.deferMoon){globalThis.deferMoon=false;await new Promise(resolve=>{globalThis.finishMoon=resolve;});}
         return {protocolVersion:1,status:'ok',julianDayUt:args.request.julianDayUt-5,longitudeDeg:285};
@@ -96,6 +102,37 @@ try {
   await page.waitForFunction(previous=>globalThis.starChartCalls>previous,initialCalls);
   await page.waitForFunction(()=>!document.querySelector('.sky-quick-actions button:last-child')?.disabled);
   await menu.getByRole('button',{name:'Strumenti'}).click();
+  const synods=page.locator('.synods-card');
+  await synods.getByRole('button',{name:'Mostra sinodi registrati'}).click();
+  await synods.getByText('Importa prima l’archivio compatibile.').waitFor();
+  const eventFile={name:'fictional.vseph-p0',mimeType:'application/octet-stream',buffer:Buffer.from('synthetic')};
+  await page.evaluate(()=>{globalThis.failSynodImport=true;});
+  await synods.locator('input[type=file]').setInputFiles(eventFile);
+  await synods.getByText('Importazione non riuscita: l’archivio precedente è conservato.').waitFor();
+  await page.evaluate(()=>{globalThis.failSynodImport=false;});
+  await synods.locator('input[type=file]').setInputFiles(eventFile);
+  await synods.getByText('Archivio installato e verificato.').waitFor();
+  await synods.getByRole('button',{name:'Mostra sinodi registrati'}).click();
+  assert.match(await synods.innerText(),/Marte[\s\S]*D1/);
+  await page.evaluate(()=>{globalThis.failSynodImport=true;});
+  await synods.locator('input[type=file]').setInputFiles(eventFile);
+  await synods.getByText('Importazione non riuscita: l’archivio precedente è conservato.').waitFor();
+  assert.match(await synods.innerText(),/Marte[\s\S]*D1/);
+  await page.evaluate(()=>{globalThis.failSynodImport=false;});
+  await synods.getByRole('button',{name:/^D1 ·/}).click();
+  await page.getByText('Confronto: Mars ·',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Tema',exact:true}).click();
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  await page.evaluate(()=>{globalThis.deferSynods=true;});
+  await synods.getByRole('button',{name:'Mostra sinodi registrati'}).click();
+  await page.waitForFunction(()=>typeof globalThis.finishSynods==='function');
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  const beforeSynodChange=await page.evaluate(()=>globalThis.starChartCalls);
+  await page.getByRole('button',{name:'Avanti nel tempo'}).click();
+  await page.waitForFunction(previous=>globalThis.starChartCalls>previous,beforeSynodChange);
+  await page.evaluate(()=>globalThis.finishSynods());
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  assert.equal(await synods.getByRole('button',{name:/^D1 ·/}).count(),0,'stale synods must be discarded after chart changes');
   const lots=page.locator('.lots-card');
   await lots.getByRole('button',{name:'Mostra risultati'}).click();
   assert.match(await lots.innerText(),/Metodo sperimentale Studio/);

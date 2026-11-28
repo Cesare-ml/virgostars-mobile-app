@@ -4355,6 +4355,7 @@ dependencies = [
  "tauri-build",
  "url",
  "virgostars-ephemeris-core",
+ "virgostars-event-ephemeris",
  "virgostars-events-core",
  "virgostars-events-generator",
  "webpki-root-certs",

@@ -157,6 +157,26 @@
           </section>
           }
           @if (chartPanel() === 'tools') {
+          <section class="settings-card synods-card">
+            <h2>{{ locale() === 'it' ? 'Transiti sinodici' : 'Synodic transits' }}</h2>
+            <p>{{ locale() === 'it' ? 'Importa lo snapshot storico di Studio del 10 novembre 2026: non è incluso. Gli eventi sono registrati, con copertura non certificata; nessuna fase mancante viene stimata.' : 'Import the Studio historical snapshot dated 10 November 2026: it is not included. Events are recorded with uncertified coverage; missing phases are not estimated.' }}</p>
+            <label>{{ locale() === 'it' ? 'Archivio eventi sinodici' : 'Synodic event archive' }} <input type="file" accept=".vseph-p0" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event,'synods')"></label>
+            @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress><button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
+            @if (synodImportResult(); as outcome) { <p role="status">{{ outcome === 'imported' ? (locale() === 'it' ? 'Archivio installato e verificato.' : 'Archive installed and verified.') : outcome === 'cancelled' ? (locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.') : (locale() === 'it' ? 'Importazione non riuscita: l’archivio precedente è conservato.' : 'Import failed: the previous archive was retained.') }}</p> }
+            <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadSynods()">{{ locale() === 'it' ? 'Mostra sinodi registrati' : 'Show recorded synods' }}</button>
+            @if (synodBusy()) { <p role="status">{{ locale() === 'it' ? 'Lettura eventi…' : 'Reading events…' }}</p> }
+            @if (synodResult(); as result) {
+              @if (result.kind === 'ready') {
+                <p>{{ locale() === 'it' ? 'Ultimi eventi registrati per l’istante del confronto di transito, se presente; altrimenti per il tema.' : 'Last events recorded for the transit comparison instant, if present; otherwise for the chart.' }}</p>
+                <ul>@for (record of synodRows(); track record.body) { <li><strong>{{ pointLabel(record.body,locale()) }}</strong> · {{ record.phase ?? '—' }}
+                  @if (record.phaseStatus) { <small>({{ record.phaseStatus === 'derived_from_recorded_thresholds' ? (locale() === 'it' ? 'fase ricavata dai dati registrati' : 'phase derived from recorded data') : (locale() === 'it' ? 'fase non disponibile' : 'phase unavailable') }})</small> }
+                  @for (item of synodInstants(record); track item.millis) { <button type="button" class="secondary" [disabled]="ephemerisImportBlocked()" (click)="openSynod(record,item.millis)">{{ item.label === 'start' ? (locale() === 'it' ? 'Inizio' : 'Start') : item.label }} · {{ synodTime(item.millis) }}</button> }
+                  @if (!synodInstants(record).length) { <span>{{ locale() === 'it' ? 'Data non disponibile' : 'Date unavailable' }}</span> }
+                </li> } @empty { <li>{{ locale() === 'it' ? 'Nessun evento disponibile.' : 'No events available.' }}</li> }</ul>
+              } @else { <p role="alert">{{ result.kind === 'archive_missing' ? (locale() === 'it' ? 'Importa prima l’archivio compatibile.' : 'Import the compatible archive first.') : (locale() === 'it' ? 'Eventi non disponibili: verifica archivio e data.' : 'Events unavailable: check the archive and date.') }}</p> }
+            }
+            @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile calcolare il confronto per la data scelta.' : 'Could not calculate the comparison for that date.' }}</p> }
+          </section>
           <section class="settings-card lots-card">
             <h2>{{ locale() === 'it' ? 'Kleroi e parti arabe' : 'Kleroi and Arabic parts' }}</h2>
             <button type="button" class="secondary" [attr.aria-pressed]="showChartLots()" (click)="showChartLots.set(!showChartLots())">{{ showChartLots() ? (locale() === 'it' ? 'Nascondi risultati' : 'Hide results') : (locale() === 'it' ? 'Mostra risultati' : 'Show results') }}</button>

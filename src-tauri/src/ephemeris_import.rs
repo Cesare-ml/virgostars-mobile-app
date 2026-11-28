@@ -11,7 +11,7 @@ const MAX_CHUNK: usize = 64 * 1024;
 const STAGING: &str = "de441-import.part";
 const INSTALLED: &str = "de441-imported.eph";
 #[derive(Clone, Copy)]
-enum Kind { De441, Usno, Chiron, Stars }
+enum Kind { De441, Usno, Chiron, Stars, Synods }
 
 struct Import {
     id: u64,
@@ -54,6 +54,7 @@ fn begin_kind_at(dir: &Path, expected: u64, id: u64, kind: Kind, parts: Option<&
         Kind::De441 if expected > 0 && expected <= MAX_BYTES && parts.is_none() => (STAGING, INSTALLED),
         Kind::Chiron if expected > 0 && expected <= CHIRON_LIMIT && parts.is_none() => ("chiron-import.part", IMPORTED_CHIRON),
         Kind::Stars if expected > 0 && expected <= 8*1024*1024 && parts.is_none() => ("stars-import.part", "fixed-stars.json"),
+        Kind::Synods if expected > 0 && expected <= 6*1024*1024 && parts.is_none() => ("synods-import.part", crate::synod_events::ARCHIVE_NAME),
         Kind::Usno => {
             let p=parts.ok_or("invalid_size")?;
             if p.len()!=3 || p[0]==0 || p[1]==0 || p.iter().any(|n| *n>USNO_PART_LIMIT) || p.iter().sum::<u64>() != expected { return Err("invalid_size"); }
@@ -99,6 +100,7 @@ fn finish(import: Import) -> Result<(), &'static str> {
         Kind::Usno => crate::virgostars_provider::load_usno_bundle(&staged).is_some(),
         Kind::Chiron => crate::virgostars_provider::validate_chiron(&staged).is_some(),
         Kind::Stars => crate::fixed_stars::catalogue(Some(&staged)).is_ok(),
+        Kind::Synods => crate::synod_events::validate_archive(&staged),
     };
     if !valid {
         let _ = fs::remove_file(&staged);
@@ -139,7 +141,7 @@ pub async fn ephemeris_import_begin(app: tauri::AppHandle, size: u64, kind: Opti
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
     if current.is_some() { return Err("busy"); }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let kind=match kind.as_deref() { None | Some("de441") => Kind::De441, Some("usno") => Kind::Usno, Some("chiron") => Kind::Chiron, Some("stars") => Kind::Stars, _ => return Err("invalid_size") };
+    let kind=match kind.as_deref() { None | Some("de441") => Kind::De441, Some("usno") => Kind::Usno, Some("chiron") => Kind::Chiron, Some("stars") => Kind::Stars, Some("synods") => Kind::Synods, _ => return Err("invalid_size") };
     *current = Some(begin_kind_at(&folder(&app)?, size, id, kind, parts.as_deref())?);
     Ok(id)
 }
@@ -173,6 +175,29 @@ pub async fn ephemeris_import_cancel(id: u64) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn invalid_synod_replacement_preserves_installed_archive() {
+        let dir=directory();fs::create_dir_all(&dir).unwrap();
+        let destination=dir.join(crate::synod_events::ARCHIVE_NAME);
+        fs::write(&destination,b"previous").unwrap();
+        let mut pending=begin_kind_at(&dir,3,42,Kind::Synods,None).unwrap();
+        append(&mut pending,0,b"bad").unwrap();
+        assert_eq!(finish(pending),Err("invalid_file"));
+        assert_eq!(fs::read(&destination).unwrap(),b"previous");
+        fs::remove_file(destination).unwrap();fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    #[ignore = "requires the separately supplied historical Studio event archive"]
+    fn imports_local_studio_snapshot_in_bounded_chunks() {
+        let source=std::env::var_os("VIRGOSTARS_SYNOD_TEST_ARCHIVE").unwrap();
+        let bytes=fs::read(source).unwrap();
+        let dir=directory();
+        let mut pending=begin_kind_at(&dir,bytes.len() as u64,43,Kind::Synods,None).unwrap();
+        for chunk in bytes.chunks(MAX_CHUNK) {let offset=pending.written;append(&mut pending,offset,chunk).unwrap();}
+        finish(pending).unwrap();
+        assert!(crate::synod_events::validate_archive(&dir.join(crate::synod_events::ARCHIVE_NAME)));
+        fs::remove_file(dir.join(crate::synod_events::ARCHIVE_NAME)).unwrap();fs::remove_dir(dir).unwrap();
+    }
     fn directory() -> PathBuf {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("vs-import-{}-{n}", std::process::id()))

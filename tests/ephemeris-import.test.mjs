@@ -48,3 +48,9 @@ test('Chiron transfer identifies its purpose and enforces its smaller bound',asy
   assert.deepEqual(calls[0][1],{size:4,kind:'chiron'});
   assert.equal(await importEphemeris({size:32*1024*1024+1},new AbortController().signal,()=>{},transport,{kind:'chiron'}),'invalid_size');
 });
+test('synod import sends only bounded bytes and an explicit kind',async()=>{
+  const calls=[],transport={invoke:async(command,args)=>{calls.push([command,args]);return command==='ephemeris_import_begin'?10:undefined;}};
+  assert.equal(await importEphemeris(new Blob(['fixture']),new AbortController().signal,()=>{},transport,{kind:'synods'}),'imported');
+  assert.deepEqual(calls[0][1],{size:7,kind:'synods'});
+  assert.equal(await importEphemeris({size:6*1024*1024+1},new AbortController().signal,()=>{},transport,{kind:'synods'}),'invalid_size');
+});
