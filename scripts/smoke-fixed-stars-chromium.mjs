@@ -63,6 +63,17 @@ try {
   await page.waitForFunction(previous=>globalThis.starChartCalls>previous,initialCalls);
   await page.waitForFunction(()=>!document.querySelector('.sky-quick-actions button:last-child')?.disabled);
   await menu.getByRole('button',{name:'Strumenti'}).click();
+  const lots=page.locator('.lots-card');
+  await lots.getByRole('button',{name:'Mostra risultati'}).click();
+  assert.match(await lots.innerText(),/Metodo sperimentale Studio/);
+  assert.match(await lots.innerText(),/Daimon/);
+  assert.match(await lots.innerText(),/Tyche/);
+  assert.match(await lots.innerText(),/Padre[\s\S]*ASC\+SOLE-SATURNO/);
+  assert.match(await lots.innerText(),/luna nuova precedente non è disponibile/);
+  await lots.getByLabel('Gruppo formule').selectOption('4');
+  assert.equal(await lots.getByText('esito',{exact:true}).count(),0);
+  await lots.getByLabel('Gruppo formule').selectOption('essentials');
+  await lots.getByRole('button',{name:'Nascondi risultati'}).click();
   const stars=page.locator('.fixed-stars');
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
   await stars.getByText('Importa prima un catalogo compatibile.').waitFor();

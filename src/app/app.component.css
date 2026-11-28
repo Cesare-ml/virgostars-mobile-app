@@ -33,6 +33,14 @@ h2 { font-size: 16px; margin: 0 0 5px; font-weight: 650; }
 .projection-card label { display:grid; gap:8px; margin-top:14px; font-size:14px; }
 .projection-card select { box-sizing:border-box; width:100%; min-height:44px; padding:10px; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:9px; font:inherit; }
 .fixed-stars { margin: 12px 0; }
+.lots-card { margin:12px 0; }
+.lots-card h3 { font-size:15px; margin:20px 0 8px; }
+.lots-card label { display:grid; gap:8px; margin:14px 0; font-size:14px; }
+.lots-card select { box-sizing:border-box; width:100%; min-height:44px; padding:10px; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:9px; font:inherit; }
+.lots-list { list-style:none; padding:0; margin:0; }
+.lots-list li { display:flex; justify-content:space-between; align-items:start; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); }
+.lots-list li > span:last-child { text-align:right; white-space:nowrap; }
+.lots-list small { display:block; color:var(--muted); margin-top:3px; }
 .fixed-stars label { display:grid; gap:8px; margin:14px 0; font-size:14px; }
 .fixed-stars input { box-sizing:border-box; max-width:100%; min-height:44px; color:var(--text); font:inherit; }
 .fixed-stars input[type='search'], .fixed-stars input[type='number'], .fixed-stars select { box-sizing:border-box; width:100%; min-height:44px; padding:10px; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:9px; font:inherit; }

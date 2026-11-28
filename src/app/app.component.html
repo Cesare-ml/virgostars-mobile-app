@@ -148,6 +148,23 @@
           </section>
           }
           @if (chartPanel() === 'tools') {
+          <section class="settings-card lots-card">
+            <h2>{{ locale() === 'it' ? 'Kleroi e parti arabe' : 'Kleroi and Arabic parts' }}</h2>
+            <button type="button" class="secondary" [attr.aria-pressed]="showChartLots()" (click)="showChartLots.set(!showChartLots())">{{ showChartLots() ? (locale() === 'it' ? 'Nascondi risultati' : 'Hide results') : (locale() === 'it' ? 'Mostra risultati' : 'Show results') }}</button>
+            @if (showChartLots()) {
+              @if (chartLotsResult(); as lots) {
+                <p>{{ locale() === 'it' ? 'Metodo sperimentale Studio: giorno/notte dalla longitudine del Sole rispetto all’Ascendente, non dall’altezza solare.' : 'Experimental Studio method: day/night from Sun longitude relative to the Ascendant, not solar altitude.' }} {{ lots.sect === 'DAY' ? (locale() === 'it' ? 'Diurno.' : 'Day.') : (locale() === 'it' ? 'Notturno.' : 'Night.') }}</p>
+                <h3>Kleroi</h3>
+                <ul class="lots-list">@for (lot of lots.kleroi; track lot.name) { <li><span>{{ lot.name }}</span><span>{{ formatPosition(lot.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(lot.signIndex)" [alt]="zodiacNames[locale()][lot.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ lot.house ?? '—' }}</span></li> }</ul>
+                <h3>{{ locale() === 'it' ? 'Parti arabe' : 'Arabic parts' }}</h3>
+                @if (lots.parts) {
+                  <p>{{ locale() === 'it' ? 'La luna nuova precedente non è disponibile: le formule che la richiedono sono omesse.' : 'The previous new moon is unavailable: formulas that require it are omitted.' }}</p>
+                  <label>{{ locale() === 'it' ? 'Gruppo formule' : 'Formula group' }} <select [value]="arabicPartsGroup()" (change)="setArabicPartsGroup($any($event.target).value)"><option value="essentials">{{ locale() === 'it' ? 'Essenziali' : 'Essential' }}</option>@for (house of arabicHouseGroups; track house) { <option [value]="house">Abu Mashar · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ house }}</option> }</select></label>
+                  <ul class="lots-list">@for (part of arabicPartsRows(); track $index) { <li><span>{{ part.name }}<small>{{ part.formula }}</small></span><span>{{ formatPosition(part.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(part.signIndex)" [alt]="zodiacNames[locale()][part.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ part.house ?? '—' }}</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna formula disponibile.' : 'No formula available.' }}</li> }</ul>
+                } @else { <p role="status">{{ locale() === 'it' ? 'Parti arabe non disponibili: mancano pianeti richiesti.' : 'Arabic parts unavailable: required planets are missing.' }}</p> }
+              } @else { <p role="status">{{ locale() === 'it' ? 'Risultati non disponibili: verifica tema, case e dati delle effemeridi.' : 'Results unavailable: check chart, houses and ephemeris data.' }}</p> }
+            }
+          </section>
           <section class="settings-card fixed-stars">
             <h2>{{ locale() === 'it' ? 'Stelle fisse' : 'Fixed stars' }}</h2>
             <p>{{ locale() === 'it' ? 'Importa un catalogo compatibile con Studio: nessun catalogo è incluso. I contatti usano il metodo sperimentale di Studio e riguardano il tema natale.' : 'Import a Studio-compatible catalog: no catalog is included. Contacts use Studio’s experimental method and refer to the natal chart.' }}</p>

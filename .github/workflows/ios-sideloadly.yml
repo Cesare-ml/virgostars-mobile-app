@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Cesare-ml/astrological-functions
-          ref: b5b9479c907eb7c66cb9a4d5e2ddfd23eebe4418
+          ref: 9a20184cce837821381faad6b5c85ea583393ac3
           path: astrological-functions
           persist-credentials: false
       - name: Configure Node.js
