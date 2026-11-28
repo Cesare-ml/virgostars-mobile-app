@@ -27,7 +27,7 @@ The header's **Sky** button returns from a saved chart to the sky at the last sk
 
 The unified chart screen opens on the current sky or the selected startup chart and offers the wheel, latitudes, planets, aspects, elements and tools. Elements count the ten major planets by zodiac-sign element. New charts are created from the archive. The canvas supersamples screen density and zoom with bounded resolution and a transparent background. House system is configured in searchable Options; Placidus is the default. New installations use a light theme and the device language when Italian is supported, otherwise English; existing saved preferences are preserved.
 
-In **Elements**, show the dodecatemoria of the available seven traditional planets with their zodiac positions and houses in the selected house system. The calculation uses the shared `astrological-functions` convention; unavailable planets and houses are not invented.
+In **Elements**, show the dodecatemoria of the available seven traditional planets with their zodiac positions and houses in the selected house system. The chart can also display all visible projections or one selected planet in natal and transit views; the overlay is suspended in synastry. The calculation uses the shared `astrological-functions` convention; unavailable planets and houses are not invented. These are experimental views awaiting physical-device and numerical validation.
 
 Settings offer light/dark presentation, Italian/English, house system and aspect/point display and orbs. Android stores these non-personal preferences in app-private no-backup files, migrates available old WebView settings and warns if persistence fails. [Details and limitations](docs/PREFERENCES_PERSISTENCE.md).
 

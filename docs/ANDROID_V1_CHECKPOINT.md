@@ -30,6 +30,11 @@ after the application and release gates are ready.
 - Elementi can show the available traditional planets' dodecatemoria using the
   existing shared calculation and selected house system. This is a local view;
   browser and unit tests do not constitute a physical-device or scientific test.
+- The natal and transit wheel can show all visible dodecatemoria or a selected
+  traditional planet; synastry suspends this overlay, and a hidden or missing
+  selection resets to all. Synthetic Chromium tests compared the rendered wheel
+  using the pinned shared renderer and checked animation cleanup; this does not
+  establish physical-device behavior or numerical correctness.
 - The `android-login-experimental` Rust feature compiles isolated PKCE attempt,
   callback, token-exchange and session-verification primitives; it is off by default and registers no
   IPC or permissions. They generate random state/verifier and S256 challenge,
