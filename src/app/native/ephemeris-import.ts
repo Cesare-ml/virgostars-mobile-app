@@ -25,8 +25,8 @@ export async function ephemerisStatus():Promise<EphemerisStatus | null> {
 }
 
 /** Streams only the explicitly selected file, never its name or path. */
-export async function importEphemeris(file:Blob, signal:AbortSignal, progress:(n:number)=>void, transport:ImportTransport = native, spec?:{kind:'usno'|'chiron'|'stars';parts?:number[]}):Promise<ImportResult> {
-  const max = spec?.kind === 'stars' ? 8*1024*1024 : spec?.kind === 'chiron' ? 32*1024*1024 : spec?.kind === 'usno' ? 12*1024*1024 : MAX_EPHEMERIS_BYTES;
+export async function importEphemeris(file:Blob, signal:AbortSignal, progress:(n:number)=>void, transport:ImportTransport = native, spec?:{kind:'usno'|'chiron'|'stars'|'synods';parts?:number[]}):Promise<ImportResult> {
+  const max = spec?.kind === 'synods' ? 6*1024*1024 : spec?.kind === 'stars' ? 8*1024*1024 : spec?.kind === 'chiron' ? 32*1024*1024 : spec?.kind === 'usno' ? 12*1024*1024 : MAX_EPHEMERIS_BYTES;
   if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > max) return 'invalid_size';
   let id:number | undefined;
   try {

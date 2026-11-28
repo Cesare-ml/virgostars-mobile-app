@@ -21,6 +21,8 @@ The experimental Tools panel can import a user-supplied Desktop-compatible fixed
 
 Tools also offers an experimental list of Studio-compatible kleroi and Arabic parts, and the natal wheel can optionally show the available kleroi by group. The day/night choice uses Studio's Sun/Ascendant longitude convention; formulas requiring a preceding new moon appear after its optional local calculation succeeds. [Methods and limitations](docs/LOTS.md).
 
+Tools can also import the separately obtained 2026-11-10 Studio event snapshot and open recorded synod phases as transit comparisons. The archive is not bundled, and its coverage is not certified. [Import, trust and limitations](docs/SYNODIC_TRANSITS.md).
+
 On the chart, use the zoom controls to enlarge the wheel up to 300%, then scroll in either direction to explore it. Fit returns to the full wheel; planet selection remains available while zoomed.
 
 The planets panel shows glyphs for each available body and sign, with position, house and provider source. Expand a body for longitude and latitude speeds, equatorial coordinates, distance and distance rate. Accessible labels follow the selected language; these are experimental provider values, not independently verified astronomical results.

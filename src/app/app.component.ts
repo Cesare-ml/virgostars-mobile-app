@@ -33,6 +33,9 @@ import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
 import {fixedStarChartContact,visibleDodecatemoriaLongitudes,visibleNatalLongitudes,type StarChartContact} from './astro/fixed-star-contacts';
 import {chartLots} from './astro/chart-lots';
+import {synodEvents} from './native/synod-events';
+import type {SynodRecord,SynodResult} from './native/synod-events-contract';
+import {orderSynods,synodInstants} from './astro/synod-selection';
 import {filterWheelKleroi,type KleroiFilter} from './astro/kleroi-wheel';
 import {previousNewMoon} from './native/previous-new-moon';
 import type {PreviousNewMoon} from './native/previous-new-moon-contract';
@@ -231,8 +234,10 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly ephemerisProgress = signal(0);
   readonly ephemerisResult = signal<ImportResult | ''>('');
   readonly starImportResult = signal<ImportResult | ''>('');
+  readonly synodImportResult = signal<ImportResult | ''>('');
+  readonly synodBusy=signal(false);
   readonly previousNewMoonBusy=signal(false);
-  readonly ephemerisImportBlocked = computed(()=>this.ephemerisBusy() || this.previousNewMoonBusy() || this.fixedStarsBusy() || this.calculating() || this.overlayBusy() || this.startupBusy() || this.liveSkyBusy());
+  readonly ephemerisImportBlocked = computed(()=>this.ephemerisBusy() || this.previousNewMoonBusy() || this.fixedStarsBusy() || this.synodBusy() || this.calculating() || this.overlayBusy() || this.startupBusy() || this.liveSkyBusy());
   private readonly outdatedCharts = new WeakSet<object>();
   private readonly outdatedRevision = signal(0);
   readonly chartDataOutdated = computed(()=>{this.outdatedRevision();const chart=this.chartResult();return !!chart && this.outdatedCharts.has(chart);});
@@ -268,7 +273,7 @@ export class AppComponent implements OnInit, OnDestroy {
     return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '—';
   }
   async refreshEphemeris():Promise<void> { this.ephemeris.set(await ephemerisStatus()); }
-  async selectEphemeris(event:Event, kind:'de441'|'usno'|'chiron'|'stars' = 'de441'):Promise<void> {
+  async selectEphemeris(event:Event, kind:'de441'|'usno'|'chiron'|'stars'|'synods' = 'de441'):Promise<void> {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
@@ -279,12 +284,16 @@ export class AppComponent implements OnInit, OnDestroy {
     const file=usno?.blob ?? files[0];
     this.ephemerisBusy.set(true); this.ephemerisProgress.set(0); this.ephemerisResult.set('');
     if(kind==='stars') this.starImportResult.set('');
+    if(kind==='synods') this.synodImportResult.set('');
     const abort = new AbortController(); this.ephemerisAbort = abort;
     try {
-      const spec=kind === 'usno' ? {kind:'usno' as const,parts:usno!.parts} : kind === 'chiron' ? {kind:'chiron' as const} : kind === 'stars' ? {kind:'stars' as const} : undefined;
+      const spec=kind === 'usno' ? {kind:'usno' as const,parts:usno!.parts} : kind === 'chiron' ? {kind:'chiron' as const} : kind === 'stars' ? {kind:'stars' as const} : kind === 'synods' ? {kind:'synods' as const} : undefined;
       const result = await importEphemeris(file, abort.signal, n => this.ephemerisProgress.set(Math.round(n * 100)), undefined, spec);
-      if(result==='imported') {this.fixedStarsSnapshot.set(null);if(kind!=='stars') this.markChartsOutdated();}
-      if(kind==='stars') this.starImportResult.set(result); else this.ephemerisResult.set(result);
+      if(result==='imported') {
+        if(kind==='synods') this.synodSnapshot.set(null);
+        else {this.fixedStarsSnapshot.set(null);if(kind!=='stars') this.markChartsOutdated();}
+      }
+      if(kind==='synods') this.synodImportResult.set(result); else if(kind==='stars') this.starImportResult.set(result); else this.ephemerisResult.set(result);
       await this.refreshEphemeris();
     } finally { this.ephemerisAbort = undefined; this.ephemerisBusy.set(false); }
   }
@@ -438,6 +447,41 @@ export class AppComponent implements OnInit, OnDestroy {
     return data ? dodecatemoriaRows(data,this.effectiveHouse()) : [];
   });
   readonly showChartLots=signal(false);
+  private readonly synodSnapshot=signal<{chart:ChartCalculationResult;utcIso:string;overlay:OverlayChart|null;result:SynodResult}|null>(null);
+  readonly synodResult=computed(()=>{
+    const saved=this.synodSnapshot();
+    return saved && saved.chart===this.chartResult() && saved.utcIso===this.chartUtc() && saved.overlay===this.overlay() && !this.chartDataOutdated() ? saved.result : null;
+  });
+  readonly synodRows=computed(()=>{const result=this.synodResult();return result?.kind==='ready' ? orderSynods(result.records) : [];});
+  readonly synodInstants=synodInstants;
+  synodTime(millis:number):string {return new Date(millis).toISOString().replace('T',' ').replace('.000Z',' UTC');}
+  async loadSynods():Promise<void> {
+    this.pauseLiveSky();
+    const chart=this.chartResult(),utcIso=this.chartUtc(),overlay=this.overlay(),generation=this.startupGeneration;
+    if(chart?.kind!=='ready' || this.chartDataOutdated() || this.ephemerisImportBlocked()) return;
+    const instant=Date.parse(this.mode()==='transits' && overlay ? overlay.utcIso : utcIso);
+    this.synodBusy.set(true);this.synodSnapshot.set(null);
+    try {
+      const result=await synodEvents(instant);
+      if(!this.destroyed && generation===this.startupGeneration && chart===this.chartResult() && utcIso===this.chartUtc() && overlay===this.overlay() && !this.chartDataOutdated())
+        this.synodSnapshot.set({chart,utcIso,overlay,result});
+    } finally {this.synodBusy.set(false);}
+  }
+  async openSynod(record:SynodRecord,millis:number):Promise<void> {
+    this.pauseLiveSky();
+    const chart=this.chartResult(),place=this.chartPlace,utcIso=this.chartUtc(),comparison=this.overlay(),generation=this.startupGeneration,mode=this.mode(),panel=this.chartPanel();
+    if(chart?.kind!=='ready' || !place || this.chartDataOutdated() || this.ephemerisImportBlocked() ||
+      !this.synodRows().includes(record) || !synodInstants(record).some(item=>item.millis===millis)) return;
+    this.overlayBusy.set(true);this.overlayError.set(false);
+    try {
+      const target=new Date(millis).toISOString();
+      const result=await calculateChart({utcIso:target,latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6)});
+      if(this.destroyed || generation!==this.startupGeneration || chart!==this.chartResult() || utcIso!==this.chartUtc() || comparison!==this.overlay() || place!==this.chartPlace || this.tab()!=='chart' || mode!==this.mode() || panel!==this.chartPanel()) return;
+      if(result.kind!=='ready') {this.overlayError.set(true);return;}
+      this.overlay.set({chart:result.chart,provider:result.provider,utcIso:target,name:record.body+' · '+this.synodTime(millis),sessionId:null});
+      this.archivedOverlayId.set('');this.mode.set('transits');this.chartPanel.set('chart');
+    } finally {this.overlayBusy.set(false);}
+  }
   readonly showWheelKleroi=signal(false);
   readonly wheelKleroiFilter=signal<KleroiFilter>('all');
   setWheelKleroiFilter(value:string):void {

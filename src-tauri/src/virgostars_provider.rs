@@ -207,6 +207,7 @@ pub fn configure(data_folder: PathBuf, resource_folder: Option<PathBuf>) {
     let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("usno-import.part"));
     let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("chiron-import.part"));
     let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("stars-import.part"));
+    let _ = std::fs::remove_file(data_folder.join(BUNDLED_FOLDER).join("synods-import.part"));
     let _ = CONFIG_FOLDER.set(data_folder);
     if let Some(folder) = resource_folder {
         let _ = RESOURCE_FOLDER.set(folder);
