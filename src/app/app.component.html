@@ -96,7 +96,7 @@
             </section>
           }
           @if (effectiveMode() !== 'synastry' || effectiveHouse()) {
-          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [dodecatemoria]="showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
+          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [fixedStars]="fixedStarsForWheel()" [dodecatemoria]="showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
             <section sky-controls class="sky-navigation" [attr.aria-label]="locale() === 'it' ? 'Navigazione nel tempo' : 'Time navigation'">
               <div class="sky-current-time" aria-live="polite">{{ navigationTime() }}</div>
               <div class="sky-stepper">
@@ -150,7 +150,7 @@
           @if (chartPanel() === 'tools') {
           <section class="settings-card fixed-stars">
             <h2>{{ locale() === 'it' ? 'Stelle fisse' : 'Fixed stars' }}</h2>
-            <p>{{ locale() === 'it' ? 'Importa un catalogo compatibile con Studio: nessun catalogo è incluso. Il grafico e i contatti stellari saranno aggiunti in seguito.' : 'Import a Studio-compatible catalog: no catalog is included. Chart markers and stellar contacts will be added later.' }}</p>
+            <p>{{ locale() === 'it' ? 'Importa un catalogo compatibile con Studio: nessun catalogo è incluso. I contatti stellari saranno aggiunti in seguito.' : 'Import a Studio-compatible catalog: no catalog is included. Stellar contacts will be added later.' }}</p>
             <label>{{ locale() === 'it' ? 'Catalogo stelle (JSON)' : 'Star catalog (JSON)' }} <input type="file" accept=".json,application/json" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event,'stars')"></label>
             @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress><button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
             @if (starImportResult(); as outcome) { <p role="status">{{ outcome === 'imported' ? (locale() === 'it' ? 'Catalogo installato. Calcola le stelle.' : 'Catalog installed. Calculate the stars.') : outcome === 'cancelled' ? (locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.') : (locale() === 'it' ? 'Importazione non riuscita: il catalogo precedente è conservato.' : 'Import failed: the previous catalog was retained.') }}</p> }
@@ -159,6 +159,8 @@
             @if (fixedStarsResult(); as stars) {
               @if (stars.kind === 'ready') {
                 <p>{{ locale() === 'it' ? 'Disponibili' : 'Available' }}: {{ stars.stars.length }} · {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }}: {{ stars.unavailableCount }}</p>
+                <button type="button" class="secondary" [attr.aria-pressed]="showFixedStarsOnWheel()" (click)="showFixedStarsOnWheel.set(!showFixedStarsOnWheel())">{{ showFixedStarsOnWheel() ? (locale() === 'it' ? 'Nascondi stelle dal grafico' : 'Hide stars on chart') : (locale() === 'it' ? 'Mostra stelle sul grafico' : 'Show stars on chart') }}</button>
+                @if (showFixedStarsOnWheel()) { <p role="status">{{ locale() === 'it' ? 'Grafico natale: al massimo le prime 32 corrispondenze. Cerca o filtra per scegliere le stelle; i marcatori sono sospesi nei confronti.' : 'Natal chart: at most the first 32 matches. Search or filter to select stars; markers are paused in comparisons.' }}</p> }
                 <label>{{ locale() === 'it' ? 'Cerca stella o costellazione' : 'Search star or constellation' }} <input type="search" maxlength="80" [value]="fixedStarSearch()" (input)="fixedStarSearch.set($any($event.target).value)"></label>
                 <label>{{ locale() === 'it' ? 'Magnitudine massima (vuoto: tutte)' : 'Maximum magnitude (empty: all)' }} <input type="number" min="-10" max="20" step="any" [value]="fixedStarMagnitudeLimit() ?? ''" (change)="setFixedStarMagnitude($any($event.target))"></label>
                 <label class="magnitude-unknown"><input type="checkbox" [checked]="fixedStarsIncludeUnknownMagnitude()" (change)="fixedStarsIncludeUnknownMagnitude.set($any($event.target).checked)"> {{ locale() === 'it' ? 'Includi magnitudine sconosciuta' : 'Include unknown magnitude' }}</label>

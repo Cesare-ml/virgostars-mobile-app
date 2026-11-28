@@ -7,6 +7,7 @@ import {ASPECT_DEFINITIONS, AXIS_IDS, POINT_IDS, type ChartSettings} from '../ch
 import {applyChartSettings} from './render-options';
 import {sharpenCanvas, transparentChartBackground} from './canvas-resolution';
 import type {UiTheme} from '../ui-preferences';
+import type {FixedStarMarker} from 'grafici-astrologici';
 
 export type ChartMode = 'natal' | 'latitude' | 'transits' | 'synastry';
 export type OverlayChart = Readonly<{chart: ChartSnapshotV1; utcIso: string; provider:ChartProviderV1}>;
@@ -53,6 +54,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input({required:true}) settings!: ChartSettings;
   @Input() mode: ChartMode = 'natal';
   @Input() overlay: OverlayChart | null = null;
+  @Input() fixedStars:readonly FixedStarMarker[] = [];
   @Input() dodecatemoria = false;
   @Input() dodecatemoriaPoint = 'tutti';
   @Output() readonly houseChange = new EventEmitter<HouseSystemId>();
@@ -102,7 +104,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
       const houseChanged=!!active && active.id!==this.selectedHouse() && !!(changes['activeHouse'] || changes['chart']);
       if(houseChanged) this.selectedHouse.set(active!.id);
       if (!this.chart.houses.some(h => h.id === this.selectedHouse())) this.selectedHouse.set(this.chart.houses.find(h=>h.id==='placido')?.id ?? this.chart.houses[0]?.id ?? '');
-      if(houseChanged || changes['chart'] || changes['utcIso'] || changes['settings'] || changes['mode'] || changes['overlay'] || changes['theme'] || changes['dodecatemoria'] || changes['dodecatemoriaPoint']) void this.render();
+      if(houseChanged || changes['chart'] || changes['utcIso'] || changes['settings'] || changes['mode'] || changes['overlay'] || changes['theme'] || changes['fixedStars'] || changes['dodecatemoria'] || changes['dodecatemoriaPoint']) void this.render();
     }
   }
   private syncPlanetFocus(): void {
@@ -164,6 +166,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     }
     applyChartSettings(options, data.planets, this.settings, {aspects: ASPECT_DEFINITIONS, axes: AXIS_IDS, points: POINT_IDS});
     const chart = Object.assign(new TemaRender(), data);
+    if(mode==='natal' && this.fixedStars.length) chart.fixedStars=this.fixedStars;
     const none = null as unknown as TemaRender;
     return {chart, none, comparison: overlayData ? Object.assign(new TemaRender(), overlayData) : none, options, mode, appearance};
   }
