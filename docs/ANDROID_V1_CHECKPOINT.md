@@ -13,6 +13,19 @@ after the application and release gates are ready.
   house system the wheel is unavailable instead of guessing. Synthetic browser
   checks exercise comparison selection, both directions, house fallback and a
   stale calculation; physical-device and numerical validation remain open.
+- On 28 November 2026, an Android 36.1 x86_64 disposable emulator ran the
+  `62e0899` debug build with the optional local Swiss/Moshier provider and open
+  glyphs. A WebView-driven test saved and deleted one fictional chart, selected
+  current-sky transits, reversed synastry aspects and opened house placements.
+  The check was repeated from a different chart panel. This was not a hardware
+  touch test, a VirgoStars-Ephemeris comparison, a scientific validation or a
+  distributable build; the local APK included the staged desktop city catalog.
+  To repeat on a disposable emulator with the same local-only provider, forward
+  its WebView DevTools socket to a local port, then set the environment variables
+  `VIRGOSTARS_ANDROID_COMPARISON_TEST=1` and `VIRGOSTARS_WEBVIEW_PORT` to that
+  port before running `node scripts/smoke-android-comparisons.mjs`. The test
+  creates a randomly identified fictional archive record and removes it
+  afterward; do not point it at an installation containing personal data.
 - Elementi can show the available traditional planets' dodecatemoria using the
   existing shared calculation and selected house system. This is a local view;
   browser and unit tests do not constitute a physical-device or scientific test.
