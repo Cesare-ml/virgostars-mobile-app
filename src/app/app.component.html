@@ -10,6 +10,13 @@
   </header>
 
   @if (uiPreferencesSaving() || chartPreferencesSaving()) { <p role="status">{{ locale() === 'it' ? 'Salvataggio impostazioni…' : 'Saving settings…' }}</p> }
+  @if (startupChartMissing()) {
+    <div class="settings-card" role="status"><p>{{ locale() === 'it' ? 'Il tema iniziale non è più nell’archivio. È stato selezionato il cielo attuale.' : 'The startup chart is no longer in the archive. Current sky has been selected.' }}</p>
+      @if (startupSaving()) { <p>{{ locale() === 'it' ? 'Salvataggio preferenza…' : 'Saving preference…' }}</p> }
+      @else if (startupStorageError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile conservare la preferenza di avvio su questo dispositivo.' : 'Unable to store the startup preference on this device.' }}</p><button class="secondary" type="button" (click)="setStartup(startup().mode,startup().chartId)">{{ locale() === 'it' ? 'Riprova salvataggio' : 'Retry saving' }}</button> }
+      @else { <button class="secondary" type="button" (click)="startupChartMissing.set(false)">{{ locale() === 'it' ? 'Chiudi' : 'Dismiss' }}</button> }
+    </div>
+  }
   @if (uiPreferencesError() || chartPreferencesError()) {
     <div class="settings-card" role="alert"><p>{{ locale() === 'it' ? 'Impossibile conservare alcune impostazioni: le modifiche potrebbero andare perse alla chiusura.' : 'Some settings could not be saved and may be lost when the app closes.' }}</p><button class="secondary" type="button" (click)="retryDisplayPreferences()">{{ locale() === 'it' ? 'Riprova salvataggio' : 'Retry saving' }}</button></div>
   }
