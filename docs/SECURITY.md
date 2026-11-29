@@ -75,6 +75,11 @@ These functions are synthetic-test candidates, not wired into the account IPC
 or Android Keystore. If the initial server exchange succeeds but verification
 or local storage fails, the issued server grant can remain active; lifecycle
 integration and a recovery or revocation policy are needed before production.
+An isolated coordinator serializes persistent login, restart refresh and
+disconnect, rejects a second login while a credential exists, and keeps the
+current process blocked after an uncertain disconnect. Synthetic concurrency
+tests exercise logout during refresh. The coordinator must be the only owner
+of its credential store; it is not active in the account IPC.
 
 The experimental snapshot cache also rejects a response whose sequence is older
 than the last cached sequence for that verified profile; invalid civil dates or
