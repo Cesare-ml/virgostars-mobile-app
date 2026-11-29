@@ -290,7 +290,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const spec=kind === 'usno' ? {kind:'usno' as const,parts:usno!.parts} : kind === 'chiron' ? {kind:'chiron' as const} : kind === 'stars' ? {kind:'stars' as const} : kind === 'synods' ? {kind:'synods' as const} : undefined;
       const result = await importEphemeris(file, abort.signal, n => this.ephemerisProgress.set(Math.round(n * 100)), undefined, spec);
-      if(result==='imported') {
+      if(result==='imported' || result==='outcome_unknown') {
         if(kind==='synods') this.synodSnapshot.set(null);
         else {this.fixedStarsSnapshot.set(null);if(kind!=='stars') this.markChartsOutdated();}
       }

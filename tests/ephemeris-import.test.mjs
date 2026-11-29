@@ -23,6 +23,28 @@ test('cancellation and failures release staging without finishing', async()=>{
   assert.equal(await importEphemeris(new Blob(['bad']),new AbortController().signal,()=>{},bad),'invalid_file');
   assert.equal(errors.at(-1),'ephemeris_import_cancel');
 });
+test('a lost finish response is uncertain even if cancellation was requested',async()=>{
+  for(const cancel of [false,true]) {
+    const controller=new AbortController(), calls=[];
+    const transport={invoke:async(command)=>{
+      calls.push(command);
+      if(command==='ephemeris_import_begin')return 7;
+      if(command==='ephemeris_import_finish') {if(cancel) controller.abort();throw Error('lost response');}
+    }};
+    assert.equal(await importEphemeris(new Blob(['test']),controller.signal,()=>{},transport),'outcome_unknown');
+    assert.equal(calls.at(-1),'ephemeris_import_cancel');
+  }
+});
+test('a confirmed finish wins over a concurrent cancellation, and native validation errors remain definite',async()=>{
+  const controller=new AbortController();
+  const success={invoke:async(command)=>{if(command==='ephemeris_import_begin')return 7;if(command==='ephemeris_import_finish')controller.abort();}};
+  assert.equal(await importEphemeris(new Blob(['test']),controller.signal,()=>{},success),'imported');
+  for(const [error,expected] of [['invalid_file','invalid_file'],['storage_error','storage_error'],['incomplete','storage_error']]) {
+    const abort=new AbortController();
+    const transport={invoke:async(command)=>{if(command==='ephemeris_import_begin')return 9;if(command==='ephemeris_import_finish'){abort.abort();throw error;}}};
+    assert.equal(await importEphemeris(new Blob(['test']),abort.signal,()=>{},transport),expected);
+  }
+});
 test('empty and oversized files never reach native transport', async()=>{
   const transport={invoke:async()=>{throw Error('unexpected call');}};
   assert.equal(await importEphemeris(new Blob([]),new AbortController().signal,()=>{},transport),'invalid_size');
