@@ -42,6 +42,11 @@ deadline; an import already finalizing holds the lock and cannot be expired by
 a concurrent command. Clock behavior during device sleep and interrupted writes
 still require device validation.
 
+Import file I/O and status validation run on bounded native workers. One
+import worker and one status worker can run at a time; cancellation of an IPC
+wait does not interrupt a native operation already running. Finalization
+retains the session lock and an unconfirmed result remains uncertain.
+
 A separate opt-in native HTTPS transport exists for future account work, but is not wired into the app or its IPC. It uses a bundled certificate-root snapshot, which needs an explicit trust-store, revocation and update policy before release. The transport is blocking and must run on a native worker if integrated. See [Android v1 checkpoint](ANDROID_V1_CHECKPOINT.md).
 
 An opt-in Android test configuration connects the native coordinator, a Keystore-wrapped cache key and a minimal account IPC. The default build does not register that command. It requests read-only scope and exposes bounded chart summaries, not tokens or callback URLs, to the WebView. The coordinator rechecks the grant after downloading and prevents a session replaced during the download from writing. Local sign-out is not server revocation, which can still race with the final check. This is not complete account isolation or offline authorization. Profile-derived filenames are pseudonymous; cached chart data remain encrypted on disk.

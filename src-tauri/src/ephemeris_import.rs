@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
+use std::sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering}};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
@@ -27,6 +27,26 @@ struct Import {
 }
 static CURRENT: Mutex<Option<Import>> = Mutex::new(None);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static IO_BUSY: AtomicBool = AtomicBool::new(false);
+static STATUS_BUSY: AtomicBool = AtomicBool::new(false);
+
+struct IoPermit(&'static AtomicBool);
+impl Drop for IoPermit {
+    fn drop(&mut self) { self.0.store(false, Ordering::Release); }
+}
+
+// Admission happens before spawning, so concurrent IPC cannot create an
+// unbounded queue of blocking workers. The worker owns the permit even if its
+// awaiting frontend disappears.
+async fn run_bounded_io<T: Send + 'static>(gate:&'static AtomicBool, work: impl FnOnce() -> Result<T, &'static str> + Send + 'static) -> Result<T, &'static str> {
+    if gate.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() { return Err("busy"); }
+    let permit=IoPermit(gate);
+    tauri::async_runtime::spawn_blocking(move || { let _permit=permit; work() })
+        .await.unwrap_or(Err("unavailable"))
+}
+async fn run_import_io<T: Send + 'static>(work: impl FnOnce() -> Result<T, &'static str> + Send + 'static) -> Result<T, &'static str> {
+    run_bounded_io(&IO_BUSY,work).await
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,8 +151,10 @@ fn finish(import: Import) -> Result<(), &'static str> {
 #[tauri::command]
 pub async fn ephemeris_status(app: tauri::AppHandle) -> Result<DataStatus, &'static str> {
     let base=folder(&app)?;
-    let paths=crate::virgostars_provider::configured_data_paths();
-    Ok(status_at(&base, paths.as_ref(), crate::virgostars_provider::data_available()))
+    run_bounded_io(&STATUS_BUSY,move || {
+        let paths=crate::virgostars_provider::configured_data_paths();
+        Ok(status_at(&base, paths.as_ref(), crate::virgostars_provider::data_available()))
+    }).await
 }
 
 fn status_at(base:&Path, paths:Option<&crate::virgostars_provider::DataPaths>, available:bool) -> DataStatus {
@@ -153,17 +175,21 @@ fn status_at(base:&Path, paths:Option<&crate::virgostars_provider::DataPaths>, a
 
 #[tauri::command]
 pub async fn ephemeris_import_begin(app: tauri::AppHandle, size: u64, kind: Option<String>, parts: Option<Vec<u64>>) -> Result<u64, &'static str> {
+    let base=folder(&app)?;
+    run_import_io(move || {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
     expire_abandoned(&mut current, Instant::now());
     if current.is_some() { return Err("busy"); }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let kind=match kind.as_deref() { None | Some("de441") => Kind::De441, Some("usno") => Kind::Usno, Some("chiron") => Kind::Chiron, Some("stars") => Kind::Stars, Some("synods") => Kind::Synods, _ => return Err("invalid_size") };
-    *current = Some(begin_kind_at(&folder(&app)?, size, id, kind, parts.as_deref())?);
+    *current = Some(begin_kind_at(&base, size, id, kind, parts.as_deref())?);
     Ok(id)
+    }).await
 }
 
 #[tauri::command]
 pub async fn ephemeris_import_chunk(id: u64, offset: u64, bytes: Vec<u8>) -> Result<(), &'static str> {
+    run_import_io(move || {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
     if expire_abandoned(&mut current, Instant::now()) == Some(id) { return Err("expired"); }
     let import = current.as_mut().filter(|i| i.id == id).ok_or("invalid_session")?;
@@ -172,27 +198,59 @@ pub async fn ephemeris_import_chunk(id: u64, offset: u64, bytes: Vec<u8>) -> Res
         return Err(error);
     }
     Ok(())
+    }).await
 }
 
 #[tauri::command]
 pub async fn ephemeris_import_finish(id: u64) -> Result<(), &'static str> {
+    run_import_io(move || {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
     if expire_abandoned(&mut current, Instant::now()) == Some(id) { return Err("expired"); }
     if current.as_ref().map(|i| i.id) != Some(id) { return Err("invalid_session"); }
     finish(current.take().expect("current import"))
+    }).await
 }
 
 #[tauri::command]
 pub async fn ephemeris_import_cancel(id: u64) -> Result<(), &'static str> {
+    run_import_io(move || {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
     if current.as_ref().map(|i| i.id) != Some(id) { return Err("invalid_session"); }
     discard(current.take().expect("current import"));
     Ok(())
+    }).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blocking_worker_is_bounded_and_import_commands_release_staging() {
+        use std::sync::mpsc;
+        let (ready_tx,ready_rx)=mpsc::channel();
+        let (release_tx,release_rx)=mpsc::channel();
+        let worker=std::thread::spawn(move || tauri::async_runtime::block_on(run_import_io(move || {
+            ready_tx.send(()).unwrap();release_rx.recv().unwrap();Ok(7)
+        })));
+        ready_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(tauri::async_runtime::block_on(run_import_io(|| Ok(8))),Err("busy"));
+        assert_eq!(tauri::async_runtime::block_on(run_bounded_io(&STATUS_BUSY,|| Ok(4))),Ok(4));
+        release_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(),Ok(7));
+        assert_eq!(tauri::async_runtime::block_on(run_import_io(|| Ok(9))),Ok(9));
+        assert_eq!(tauri::async_runtime::block_on(run_import_io(|| -> Result<(), &'static str> {panic!("synthetic worker failure")})),Err("unavailable"));
+        assert_eq!(tauri::async_runtime::block_on(run_import_io(|| Ok(10))),Ok(10));
+
+        let dir=directory();fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(INSTALLED),b"previous").unwrap();
+        let session=begin_at(&dir,3,912).unwrap();
+        { let mut current=CURRENT.lock().unwrap();assert!(current.is_none());*current=Some(session); }
+        assert_eq!(tauri::async_runtime::block_on(ephemeris_import_chunk(912,0,b"abc".to_vec())),Ok(()));
+        assert_eq!(tauri::async_runtime::block_on(ephemeris_import_cancel(912)),Ok(()));
+        assert!(!dir.join(STAGING).exists());
+        assert_eq!(fs::read(dir.join(INSTALLED)).unwrap(),b"previous");
+        fs::remove_file(dir.join(INSTALLED)).unwrap();fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn abandoned_session_expires_without_touching_installed_data() {
         let dir=directory();fs::create_dir_all(&dir).unwrap();
