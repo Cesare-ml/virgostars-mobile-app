@@ -51,6 +51,14 @@ A separate opt-in native HTTPS transport exists for future account work, but is 
 
 An opt-in Android test configuration connects the native coordinator, a Keystore-wrapped cache key and a minimal account IPC. The default build does not register that command. It requests read-only scope and exposes bounded chart summaries, not tokens or callback URLs, to the WebView. The coordinator rechecks the grant after downloading and prevents a session replaced during the download from writing. Local sign-out is not server revocation, which can still race with the final check. This is not complete account isolation or offline authorization. Profile-derived filenames are pseudonymous; cached chart data remain encrypted on disk.
 
+The experimental snapshot cache also rejects a response whose sequence is older
+than the last cached sequence for that verified profile; invalid civil dates or
+clock times fail validation instead of being converted or guessed. Transient
+HTTP 408, 429 and 5xx on the snapshot or session recheck do not revoke the
+still-unexpired in-memory session, and no unverified data is served from the
+cache. Previously cached invalid data is not automatically deleted. These are
+synthetic-test protections, not a live account rollout.
+
 An opt-in generated Android Activity intercepts the exact proposed HTTPS callback before forwarding intents to Tauri. A native-only one-use queue is consumed by the test account command. The App Link association, signing identities, backend allowlist and real-device callback behavior must be verified before activation; temporary Java String copies cannot be reliably erased.
 
 Before implementing identity, synchronization or release:
