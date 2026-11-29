@@ -46,8 +46,9 @@ try {
           bodies:ids.map((id,i)=>({id,longitudeDeg:isCommon && i===0?40:i*31%360,latitudeDeg:i+0.1,distanceAu:1,longitudeSpeed:1,latitudeSpeed:0,distanceSpeed:0,rightAscensionDeg:i*31%360,declinationDeg:i,ephemerisSource:'moshier'})),
           houses:isCommon?[house('egizia')]:isDifferent?[house('koch')]:[house('egizia'),house('placido')],unavailableBodies:[],unavailableHouseSystems:[]}};
       }
-      if(command==='ephemeris_import_begin') {if(args.kind!==undefined && args.kind!=='stars' && args.kind!=='synods')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
-      if(command==='ephemeris_import_chunk' || command==='ephemeris_import_cancel')return null;
+      if(command==='ephemeris_import_begin') {if(globalThis.busyImport)throw 'busy';if(args.kind!==undefined && args.kind!=='stars' && args.kind!=='synods')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
+      if(command==='ephemeris_import_chunk') {if(globalThis.expiredImport)throw 'expired';return null;}
+      if(command==='ephemeris_import_cancel')return null;
       if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport || globalThis.failSynodImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;if(globalThis.fixtureImportKind==='synods')globalThis.synodArchiveInstalled=true;if(globalThis.loseImportReply)throw Error('fictional lost finish reply');return null;}
       if(command==='synod_events') {
         if(globalThis.deferSynods){globalThis.deferSynods=false;await new Promise(resolve=>{globalThis.finishSynods=resolve;});}
@@ -224,6 +225,13 @@ try {
   await stars.getByText('Importa prima un catalogo compatibile.').waitFor();
   const input=stars.locator('input[type=file]');
   const file={name:'fictional.json',mimeType:'application/json',buffer:Buffer.from('{"synthetic":true}')};
+  await page.evaluate(()=>{globalThis.busyImport=true;});
+  await input.setInputFiles(file);
+  await stars.getByText('Un’altra importazione è ancora attiva.',{exact:false}).waitFor();
+  await page.evaluate(()=>{globalThis.busyImport=false;globalThis.expiredImport=true;});
+  await input.setInputFiles(file);
+  await stars.getByText('Importazione scaduta per inattività. Riprova.').waitFor();
+  await page.evaluate(()=>{globalThis.expiredImport=false;});
   await input.setInputFiles(file);
   await stars.getByText('Catalogo installato. Calcola le stelle.').waitFor();
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();

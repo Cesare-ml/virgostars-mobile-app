@@ -4,12 +4,14 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const MAX_CHUNK: usize = 64 * 1024;
 const STAGING: &str = "de441-import.part";
 const INSTALLED: &str = "de441-imported.eph";
+const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 #[derive(Clone, Copy)]
 enum Kind { De441, Usno, Chiron, Stars, Synods }
 
@@ -21,6 +23,7 @@ struct Import {
     destination: PathBuf,
     file: File,
     kind: Kind,
+    last_activity: Instant,
 }
 static CURRENT: Mutex<Option<Import>> = Mutex::new(None);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -70,7 +73,7 @@ fn begin_kind_at(dir: &Path, expected: u64, id: u64, kind: Kind, parts: Option<&
     if let Some(p) = parts { if matches!(kind, Kind::Usno) {
         if file.write_all(b"VSUSNO01").and_then(|_| { for n in p { file.write_all(&(*n as u32).to_le_bytes())?; } Ok(()) }).is_err() { drop(file); let _=fs::remove_file(&staged); return Err("storage_error"); }
     }}
-    Ok(Import { id, expected, written: 0, staged, destination: dir.join(installed), file, kind })
+    Ok(Import { id, expected, written: 0, staged, destination: dir.join(installed), file, kind, last_activity: Instant::now() })
 }
 
 fn append(import: &mut Import, offset: u64, bytes: &[u8]) -> Result<(), &'static str> {
@@ -79,6 +82,7 @@ fn append(import: &mut Import, offset: u64, bytes: &[u8]) -> Result<(), &'static
     }
     import.file.write_all(bytes).map_err(|_| "storage_error")?;
     import.written += bytes.len() as u64;
+    import.last_activity = Instant::now();
     Ok(())
 }
 
@@ -86,6 +90,17 @@ fn discard(import: Import) {
     let path = import.staged.clone();
     drop(import);
     let _ = fs::remove_file(path);
+}
+
+// Call only while holding the session mutex: never expire a finalization that
+// is already validating or replacing a file. No installed file is touched.
+fn expire_abandoned(current: &mut Option<Import>, now: Instant) -> Option<u64> {
+    let expired = current.as_ref().is_some_and(|item| now.checked_duration_since(item.last_activity).is_some_and(|age| age >= IDLE_TIMEOUT));
+    if !expired { return None; }
+    let item = current.take().expect("expired session exists");
+    let id = item.id;
+    discard(item);
+    Some(id)
 }
 
 fn finish(import: Import) -> Result<(), &'static str> {
@@ -139,6 +154,7 @@ fn status_at(base:&Path, paths:Option<&crate::virgostars_provider::DataPaths>, a
 #[tauri::command]
 pub async fn ephemeris_import_begin(app: tauri::AppHandle, size: u64, kind: Option<String>, parts: Option<Vec<u64>>) -> Result<u64, &'static str> {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
+    expire_abandoned(&mut current, Instant::now());
     if current.is_some() { return Err("busy"); }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let kind=match kind.as_deref() { None | Some("de441") => Kind::De441, Some("usno") => Kind::Usno, Some("chiron") => Kind::Chiron, Some("stars") => Kind::Stars, Some("synods") => Kind::Synods, _ => return Err("invalid_size") };
@@ -149,6 +165,7 @@ pub async fn ephemeris_import_begin(app: tauri::AppHandle, size: u64, kind: Opti
 #[tauri::command]
 pub async fn ephemeris_import_chunk(id: u64, offset: u64, bytes: Vec<u8>) -> Result<(), &'static str> {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
+    if expire_abandoned(&mut current, Instant::now()) == Some(id) { return Err("expired"); }
     let import = current.as_mut().filter(|i| i.id == id).ok_or("invalid_session")?;
     if let Err(error) = append(import, offset, &bytes) {
         discard(current.take().expect("current import"));
@@ -160,6 +177,7 @@ pub async fn ephemeris_import_chunk(id: u64, offset: u64, bytes: Vec<u8>) -> Res
 #[tauri::command]
 pub async fn ephemeris_import_finish(id: u64) -> Result<(), &'static str> {
     let mut current = CURRENT.lock().map_err(|_| "unavailable")?;
+    if expire_abandoned(&mut current, Instant::now()) == Some(id) { return Err("expired"); }
     if current.as_ref().map(|i| i.id) != Some(id) { return Err("invalid_session"); }
     finish(current.take().expect("current import"))
 }
@@ -175,6 +193,33 @@ pub async fn ephemeris_import_cancel(id: u64) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn abandoned_session_expires_without_touching_installed_data() {
+        let dir=directory();fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(INSTALLED),b"previous").unwrap();
+        let mut import=begin_at(&dir,4,17).unwrap();
+        append(&mut import,0,b"a").unwrap();
+        let last=import.last_activity;
+        let mut current=Some(import);
+        assert_eq!(expire_abandoned(&mut current,last+IDLE_TIMEOUT-Duration::from_millis(1)),None);
+        assert!(current.is_some());
+        assert_eq!(expire_abandoned(&mut current,last+IDLE_TIMEOUT),Some(17));
+        assert!(current.is_none());
+        assert!(!dir.join(STAGING).exists());
+        assert_eq!(fs::read(dir.join(INSTALLED)).unwrap(),b"previous");
+        let retry=begin_at(&dir,4,18).unwrap();discard(retry);
+        fs::remove_file(dir.join(INSTALLED)).unwrap();fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn successful_chunk_renews_the_idle_deadline() {
+        let dir=directory();let mut import=begin_at(&dir,4,31).unwrap();
+        import.last_activity=Instant::now()-Duration::from_secs(60);
+        let before=Instant::now();append(&mut import,0,b"a").unwrap();
+        assert!(import.last_activity>=before);
+        let last=import.last_activity;let mut current=Some(import);
+        assert_eq!(expire_abandoned(&mut current,last+IDLE_TIMEOUT-Duration::from_millis(1)),None);
+        discard(current.take().unwrap());fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn invalid_synod_replacement_preserves_installed_archive() {
         let dir=directory();fs::create_dir_all(&dir).unwrap();

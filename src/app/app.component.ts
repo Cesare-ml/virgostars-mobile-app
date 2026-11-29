@@ -236,6 +236,10 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly ephemerisResult = signal<ImportResult | ''>('');
   readonly starImportResult = signal<ImportResult | ''>('');
   readonly synodImportResult = signal<ImportResult | ''>('');
+  importRecoveryMessage(kind:'busy'|'expired'):string {
+    if(kind==='expired') return this.locale()==='it' ? 'Importazione scaduta per inattività. Riprova.' : 'Import expired due to inactivity. Try again.';
+    return this.locale()==='it' ? 'Un’altra importazione è ancora attiva. Riprova dopo 15 minuti di inattività o riavvia l’app.' : 'Another import is still active. Retry after 15 minutes of inactivity or restart the app.';
+  }
   readonly synodBusy=signal(false);
   readonly previousNewMoonBusy=signal(false);
   readonly ephemerisImportBlocked = computed(()=>this.ephemerisBusy() || this.previousNewMoonBusy() || this.fixedStarsBusy() || this.synodBusy() || this.calculating() || this.overlayBusy() || this.startupBusy() || this.liveSkyBusy());

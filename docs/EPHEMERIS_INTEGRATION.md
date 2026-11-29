@@ -8,6 +8,15 @@ If the finalization reply is lost after replacement was requested, the app
 reports an uncertain outcome and marks existing charts for recalculation;
 it cannot claim that cancellation kept the old file in that case.
 
+An import session with no successful chunk for 15 minutes on the process's
+monotonic clock expires when the next import command checks it. The temporary
+partial file is discarded without replacing installed data, so another import
+can start; a session already finalizing is protected by the same native lock.
+The clock's behavior during device sleep is platform-dependent. A busy or
+expired response is shown in the interface, and an app restart also clears
+the partial file. Local simulated-clock tests do not establish physical-device
+background or power-loss behavior.
+
 In the same settings section, select `deltat.data` and `historic_deltat.data` together, optionally adding `deltat.preds`; filenames must match exactly. For an update, select the complete new set again. Without the predictions file, the table ends at its last observation; if supplied, predictions must include usable points after the last observation. Each input is limited to 4 MiB. The app validates the combined continuous series with the shared core and atomically replaces the previous set as one bundle; an incomplete, inconsistent or cancelled update leaves the old set in place. The displayed table dates describe the source data: the current time policy starts at 1900 and is further limited by DE441 coverage.
 
 For Chiron, select a compatible JPL type 21 small-body SPK of at most 32 MiB. The core checks its format, target 2060 Chiron, heliocentric centre (NAIF 10, Sun) and a sample state before replacement. Coverage is shown as TDB dates; Chiron is unavailable outside its file's coverage. The engine reloads imported USNO and Chiron on the next calculation, and existing charts should be recalculated. All checks are structural and do not establish authenticity or scientific accuracy; no files are downloaded or provided by the app.
