@@ -72,9 +72,12 @@ write when the key is missing. Disconnect durably marks revocation pending
 before an idempotent server request and only deletes authenticated local data
 after a confirmed response; a lost response blocks refresh and can be retried.
 These functions are synthetic-test candidates, not wired into the account IPC
-or Android Keystore. If the initial server exchange succeeds but verification
-or local storage fails, the issued server grant can remain active; lifecycle
-integration and a recovery or revocation policy are needed before production.
+or Android Keystore. After an initial exchange response the client first stores
+the token as encrypted revocation-pending data, before verifying the session;
+verification failure or a failed final write retains that marker. If the first
+write fails, the client attempts immediate revocation. A lost token response,
+interruption before the first write, or unsuccessful immediate revocation can
+still leave a server grant orphaned. A recovery policy is needed for production.
 An isolated coordinator serializes persistent login, restart refresh and
 disconnect, rejects a second login while a credential exists, and keeps the
 current process blocked after an uncertain disconnect. Synthetic concurrency
