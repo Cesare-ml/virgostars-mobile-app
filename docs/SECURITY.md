@@ -65,6 +65,17 @@ and a new token; malformed or ambiguous responses leave the one-use rotation
 in flight. It is not invoked by the account command or a released build and has
 not been validated against a real service.
 
+The isolated persistent-login lifecycle checks that its credential store is
+empty and available, verifies the server session and profile, then saves the
+refresh credential. Key provisioning refuses an existing data or interrupted
+write when the key is missing. Disconnect durably marks revocation pending
+before an idempotent server request and only deletes authenticated local data
+after a confirmed response; a lost response blocks refresh and can be retried.
+These functions are synthetic-test candidates, not wired into the account IPC
+or Android Keystore. If the initial server exchange succeeds but verification
+or local storage fails, the issued server grant can remain active; lifecycle
+integration and a recovery or revocation policy are needed before production.
+
 The experimental snapshot cache also rejects a response whose sequence is older
 than the last cached sequence for that verified profile; invalid civil dates or
 clock times fail validation instead of being converted or guessed. Transient

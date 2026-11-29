@@ -127,8 +127,8 @@ after the application and release gates are ready.
   replacement whose verified session or profile does not match. Synthetic
   host tests cover interrupted responses and reopening the file; Android ARM64
   compiles. This is not a process-crash or physical-device test.
-  **It is not wired into login, IPC, Keystore provisioning or HTTPS.** The
-  backend currently does not issue Android refresh credentials. Concurrent
+  **It is not wired into login, IPC or Android Keystore.** The backend has a
+  default-off staging candidate for Android refresh credentials. Concurrent
   login/logout, server revocation, OS lifecycle and real-device behavior must
   be integrated and tested before this can establish persistent sessions.
 - An additional isolated native refresh adapter uses the existing fixed token
@@ -138,6 +138,17 @@ after the application and release gates are ready.
   tests exercise the adapter and rotation together. It is not wired to login,
   Keystore provisioning, logout or account IPC, and has not been exercised
   against a staging server or a real account.
+- An isolated native lifecycle now requests a persistent read-only grant on
+  initial PKCE exchange, verifies the profile before storing the credential,
+  and refuses to replace an existing credential. A dedicated key can be
+  provisioned only when its data directory has no existing or interrupted
+  writes. Disconnect records a revocation-pending state before contacting the
+  idempotent endpoint; a lost reply blocks refresh and permits revocation retry.
+  Host tests cover initial login, encrypted store reopening, rotation and
+  disconnect with a synthetic server. These functions are not yet connected to
+  the account coordinator, Android Keystore, IPC or an actual staging service.
+  Login/logout concurrency, orphaned server grants after a failed first exchange,
+  operating-system lifecycle and physical-device behavior remain open.
 - The opt-in `npm run android:app-link:prepare` command patches only a compatible
   local Tauri-generated Android project with the candidate callback
   `https://virgostars.it/android/oauth/callback`. The Activity takes matching
