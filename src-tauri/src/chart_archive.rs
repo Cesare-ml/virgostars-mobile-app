@@ -272,7 +272,8 @@ fn save(connection: &mut Connection, chart: &ChartRecordV1, now_ms: i64, limit: 
              ON CONFLICT(id) DO UPDATE SET
                name=excluded.name, utc_iso=excluded.utc_iso, time_zone=excluded.time_zone,
                lat_micro=excluded.lat_micro, lng_micro=excluded.lng_micro,
-               place_name=excluded.place_name, updated_at_ms=excluded.updated_at_ms",
+               place_name=excluded.place_name,
+               updated_at_ms=MAX(saved_charts.created_at_ms, saved_charts.updated_at_ms, excluded.updated_at_ms)",
             params![chart.id, chart.name, chart.utc_iso, chart.time_zone, chart.lat_micro, chart.lng_micro, chart.place_name, now_ms],
         )
         .map_err(|error| classify(&error))?;
@@ -500,7 +501,15 @@ fn open_session(paths: &ArchivePaths, keys: &dyn KeyStore) -> Result<Session, Fa
 }
 
 fn outcome(paths: &ArchivePaths, connection: &Connection) -> Result<Outcome, Failure> {
-    Ok(Outcome { charts: list(connection)?, legacy_present: paths.allow_legacy && paths.legacy.exists() })
+    let mut charts = list(connection)?;
+    // Older versions could persist an update earlier than creation when the device clock moved
+    // backwards. Clamp only the returned metadata; reading must never rewrite the archive.
+    for chart in &mut charts {
+        if chart.created_at_ms >= 0 && chart.updated_at_ms >= 0 {
+            chart.updated_at_ms = chart.updated_at_ms.max(chart.created_at_ms);
+        }
+    }
+    Ok(Outcome { charts, legacy_present: paths.allow_legacy && paths.legacy.exists() })
 }
 
 fn run(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, now_ms: i64, limit: i64) -> Result<Outcome, Failure> {
@@ -724,6 +733,43 @@ mod tests {
         assert_eq!(listed[0].name, "Seconda versione");
         assert_eq!(listed[0].lat_micro, -33_868_800);
         assert_eq!((listed[0].created_at_ms, listed[0].updated_at_ms), (1000, 5000));
+    }
+
+    #[test]
+    fn clock_rollback_never_makes_update_metadata_go_backwards() {
+        let archive = TempArchive::new("clock-rollback");
+        let keys = FakeKeyStore::empty();
+        go(&archive, &keys, &save_request(record(ID_A, "Uno")), 1000);
+        go(&archive, &keys, &save_request(record(ID_A, "Due")), 5000);
+        let result = go(&archive, &keys, &save_request(record(ID_A, "Tre")), 500);
+        let chart = &result.charts.unwrap()[0];
+        assert_eq!(chart.name, "Tre");
+        assert_eq!((chart.created_at_ms, chart.updated_at_ms), (1000, 5000));
+        let listed = go(&archive, &keys, &list_request(), 500).charts.unwrap();
+        assert_eq!((listed[0].created_at_ms, listed[0].updated_at_ms), (1000, 5000));
+        let result = go(&archive, &keys, &save_request(record(ID_A, "Quattro")), 6000);
+        assert_eq!(result.charts.unwrap()[0].updated_at_ms, 6000);
+    }
+
+    #[test]
+    fn old_clock_rollback_archive_is_readable_without_rewriting_it() {
+        let archive = TempArchive::new("old-clock-rollback");
+        let keys = FakeKeyStore::empty();
+        go(&archive, &keys, &save_request(record(ID_A, "Tema fittizio")), 1000);
+        let connection = load_sealed(&archive.paths, &keys).unwrap();
+        connection.execute("UPDATE saved_charts SET updated_at_ms=500 WHERE id=?1", [ID_A]).unwrap();
+        persist(&archive.paths, &keys, &connection).unwrap();
+        let before = fs::read(&archive.paths.sealed).unwrap();
+        let result = go(&archive, &keys, &list_request(), 500);
+        let chart = &result.charts.unwrap()[0];
+        assert_eq!(chart.name, "Tema fittizio");
+        assert_eq!((chart.created_at_ms, chart.updated_at_ms), (1000, 1000));
+        assert_eq!(fs::read(&archive.paths.sealed).unwrap(), before);
+        let raw = load_sealed(&archive.paths, &keys).unwrap();
+        let timestamp: i64 = raw.query_row("SELECT updated_at_ms FROM saved_charts WHERE id=?1", [ID_A], |row| row.get(0)).unwrap();
+        assert_eq!(timestamp, 500);
+        let result = go(&archive, &keys, &save_request(record(ID_A, "Modificato")), 500);
+        assert_eq!(result.charts.unwrap()[0].updated_at_ms, 1000);
     }
 
     #[test]
