@@ -30,11 +30,19 @@ await page.addInitScript(()=>{
         sessionStorage.removeItem('fixture-defer-preference');
         await new Promise(resolve=>{globalThis.releaseFixturePreference=resolve;});
       }
-      if(args.request.operation==='set') localStorage.setItem('fixture-startup',JSON.stringify(args.request.preference));
+      if(args.request.operation==='set') {
+        if(sessionStorage.getItem('fixture-fail-startup-write')==='yes') {sessionStorage.removeItem('fixture-fail-startup-write');throw Error('synthetic write failure');}
+        localStorage.setItem('fixture-startup',JSON.stringify(args.request.preference));
+      }
       return {protocolVersion:1,status:'ok',preference:JSON.parse(localStorage.getItem('fixture-startup')||'{"mode":"sky","chartId":null}')};
     }
     if(command==='chart_archive') {
       const request=args.request, charts=JSON.parse(localStorage.getItem('fixture-charts')||'[]');
+      if(request.operation==='list' && sessionStorage.getItem('fixture-fail-startup-list')==='yes') {sessionStorage.removeItem('fixture-fail-startup-list');throw Error('synthetic archive failure');}
+      if(request.operation==='list' && sessionStorage.getItem('fixture-defer-archive-list')==='yes') {
+        sessionStorage.removeItem('fixture-defer-archive-list');
+        await new Promise(resolve=>{globalThis.releaseFixtureArchiveList=resolve;});
+      }
       if(request.operation==='list' && globalThis.failNextArchiveList) {globalThis.failNextArchiveList=false;throw Error('synthetic unavailable list');}
       if(request.operation==='save') {
         if(globalThis.failNextArchive){globalThis.failNextArchive=false;return {protocolVersion:1,status:'archive_full'};}
@@ -201,5 +209,35 @@ try {
   await page.getByRole('button',{name:'Carta',exact:true}).click();
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await page.getByRole('button',{name:'Salva nell’archivio'}).waitFor();
-  console.log('Synthetic browser flow passed: save retries, uncertain deletion reconciliation, sky navigation, election, search and startup.');
+  await page.evaluate(()=>{
+    localStorage.setItem('fixture-startup',JSON.stringify({mode:'natal-transits',chartId:'11111111-1111-4111-8111-111111111111'}));
+    sessionStorage.setItem('fixture-fail-startup-list','yes');
+  });
+  await page.reload();
+  await page.getByText('Archivio non disponibile su questo dispositivo.').waitFor({timeout:45000});
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode),'natal-transits','unreadable archive must not replace the startup preference');
+  await page.evaluate(()=>sessionStorage.setItem('fixture-fail-startup-write','yes'));
+  await page.reload();
+  await page.getByRole('heading',{name:'Cielo attuale'}).waitFor({timeout:45000});
+  await page.getByText('Il tema iniziale non è più nell’archivio.',{exact:false}).waitFor();
+  await page.getByText('Impossibile conservare la preferenza di avvio su questo dispositivo.').waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode),'natal-transits','failed preference write must not be claimed as persisted');
+  await page.getByRole('button',{name:'Riprova salvataggio'}).click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode==='sky');
+  await page.getByRole('button',{name:'Chiudi',exact:true}).click();
+  await page.evaluate(()=>{
+    localStorage.setItem('fixture-startup',JSON.stringify({mode:'natal-transits',chartId:'11111111-1111-4111-8111-111111111111'}));
+    sessionStorage.setItem('fixture-defer-archive-list','yes');
+  });
+  await page.reload();
+  await page.waitForFunction(()=>typeof globalThis.releaseFixtureArchiveList==='function');
+  await page.getByRole('button',{name:'Opzioni',exact:true}).click();
+  await page.getByRole('button',{name:'Avvio',exact:true}).click();
+  await page.getByText('Cielo del momento').click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode==='sky');
+  await page.evaluate(()=>globalThis.releaseFixtureArchiveList());
+  await page.waitForTimeout(200);
+  assert.ok(await page.getByRole('heading',{name:'Avvio'}).isVisible(),'late startup read must not take over navigation');
+  assert.equal(await page.getByText('Il tema iniziale non è più nell’archivio.',{exact:false}).count(),0,'late startup read must not replace a newer preference');
+  console.log('Synthetic browser flow passed: archive retries, uncertain deletion and missing startup chart recovery.');
 } finally {await browser.close();}

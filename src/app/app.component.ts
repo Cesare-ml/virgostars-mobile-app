@@ -132,6 +132,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly startupBusy=signal(false);
   readonly startupSaving=signal(false);
   readonly startupStorageError=signal(false);
+  readonly startupChartMissing=signal(false);
   private startupGeneration=0;
   private startupWriteVersion=0;
   private startupWriteQueue:Promise<boolean>=Promise.resolve(true);
@@ -1168,13 +1169,13 @@ export class AppComponent implements OnInit, OnDestroy {
       let chosen:SavedChartV1|undefined;
       if(preference.mode==='natal-transits' && preference.chartId) {
         const archive=await archiveOperation({operation:'list'});
-        if(!current()) return;
+        if(!current() || this.startupWriteVersion!==preferenceVersion) return;
         this.archiveState.set(archive);
-        if(archive.kind==='ready') chosen=archive.charts.find(chart=>chart.id===preference.chartId);
-        if(preference.mode==='natal-transits' && (!chosen || archive.kind!=='ready')) {
-          if(archive.kind==='ready') this.archiveState.set({kind:'not_found'});
+        if(archive.kind!=='ready') {
           this.tab.set('archive');return;
         }
+        chosen=archive.charts.find(chart=>chart.id===preference.chartId);
+        if(!chosen) {this.setStartup('sky',null);this.startupChartMissing.set(true);}
       }
       const place:ChartPlace=chosen ? {zone:chosen.timeZone,latitude:String(chosen.latMicro/1e6),longitude:String(chosen.lngMicro/1e6),label:chosen.placeName}
         : {zone:'Europe/Rome',latitude:'41.893',longitude:'12.483',label:'Roma'};
