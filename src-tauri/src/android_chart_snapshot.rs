@@ -96,6 +96,7 @@ struct Place {
 // Nothing here converts civil time, invents coordinates, or edits local data.
 pub(crate) struct VerifiedSnapshot {
     profile_ref: String,
+    change_seq: i64,
     bytes: Zeroizing<Vec<u8>>,
 }
 /// Bounded read-only fields for the signed-in user's account list. Missing
@@ -117,6 +118,7 @@ impl VerifiedSnapshot {
     pub(crate) fn json(&self) -> &[u8] {
         &self.bytes
     }
+    pub(crate) fn change_seq(&self) -> i64 { self.change_seq }
     pub(crate) fn summaries(&self) -> Result<Vec<ChartSummary>, SnapshotError> {
         let payload: Snapshot =
             serde_json::from_slice(&self.bytes).map_err(|_| SnapshotError::Invalid)?;
@@ -149,8 +151,10 @@ impl VerifiedSnapshot {
         if !valid_snapshot(&payload, profile_ref) {
             return Err(SnapshotError::Invalid);
         }
+        let change_seq = payload.cursor.change_seq.parse().map_err(|_| SnapshotError::Invalid)?;
         Ok(Self {
             profile_ref: profile_ref.to_owned(),
+            change_seq,
             bytes,
         })
     }
@@ -168,6 +172,25 @@ fn safe_text(text: &str, max: usize) -> bool {
         && !text.chars().any(|c| {
             c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
+}
+// Civil validation adapted from VirgoStars Desktop chart_archive.rs (CPAL-1.0).
+fn valid_civil_date(value: &str) -> bool {
+    let b = value.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-'
+        || !b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) { return false; }
+    let number = |indices: &[usize]| -> u32 { indices.iter().fold(0, |n, &i| n * 10 + u32::from(b[i] - b'0')) };
+    let year = number(&[0,1,2,3]); let month = number(&[5,6]); let day = number(&[8,9]);
+    if year == 0 || !(1..=12).contains(&month) || day == 0 { return false; }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = [31,if leap {29} else {28},31,30,31,30,31,31,30,31,30,31];
+    day <= days[(month - 1) as usize]
+}
+fn valid_civil_clock(value: &str) -> bool {
+    let b = value.as_bytes();
+    if b.len() != 8 || b[2] != b':' || b[5] != b':'
+        || !b.iter().enumerate().all(|(i, c)| i == 2 || i == 5 || c.is_ascii_digit()) { return false; }
+    let pair = |i: usize| (b[i] - b'0') * 10 + (b[i+1] - b'0');
+    pair(0) <= 23 && pair(3) <= 59 && pair(6) <= 59
 }
 fn valid_snapshot(payload: &Snapshot, profile: &str) -> bool {
     let seq = &payload.cursor.change_seq;
@@ -204,9 +227,9 @@ fn valid_snapshot(payload: &Snapshot, profile: &str) -> bool {
             || chart.revision > 9_007_199_254_740_991
             || chart.updated_at.len() > 40
             || !chart.updated_at.ends_with('Z')
-            || b.local_date.len() != 10
+            || !valid_civil_date(&b.local_date)
             || b.time_unknown != b.local_time.is_none()
-            || b.local_time.as_ref().is_some_and(|s| s.len() != 8)
+            || b.local_time.as_ref().is_some_and(|s| !valid_civil_clock(s))
             || b.time_zone_iana
                 .as_ref()
                 .is_some_and(|s| s.is_empty() || !safe_text(s, 80))
@@ -254,8 +277,11 @@ pub(crate) fn fetch<T: SnapshotTransport>(
     if session.remaining_seconds(now()) == 0 {
         return Err(SnapshotError::Expired);
     }
-    if response.status != 200 {
-        return Err(SnapshotError::Rejected);
+    match response.status {
+        200 => {},
+        401 | 403 => return Err(SnapshotError::Rejected),
+        408 | 429 | 500..=599 => return Err(SnapshotError::Network),
+        _ => return Err(SnapshotError::Invalid),
     }
     if bytes.is_empty() || bytes.len() > MAX_SNAPSHOT_BYTES {
         return Err(SnapshotError::Invalid);
@@ -406,6 +432,25 @@ mod tests {
                 Err(SnapshotError::Invalid)
             ));
         }
+    }
+    #[test]
+    fn civil_inputs_require_real_dates_and_clock_times_without_guessing() {
+        let now = Instant::now();
+        let verified = session(now);
+        let mut value = sample();
+        for date in ["2001-02-29", "2000-13-01", "0000-01-01", "abcdefghij", "2000-04-31"] {
+            value["charts"][0]["birth"]["localDate"] = date.into();
+            assert!(matches!(fetch(&fake(&value), &verified, || now), Err(SnapshotError::Invalid)));
+        }
+        value["charts"][0]["birth"]["localDate"] = "2000-02-29".into();
+        assert!(fetch(&fake(&value), &verified, || now).is_ok());
+        value["charts"][0]["birth"]["timeUnknown"] = false.into();
+        for time in ["24:00:00", "12:60:00", "12:00:60", "abcdefgh"] {
+            value["charts"][0]["birth"]["localTime"] = time.into();
+            assert!(matches!(fetch(&fake(&value), &verified, || now), Err(SnapshotError::Invalid)));
+        }
+        value["charts"][0]["birth"]["localTime"] = "23:59:59".into();
+        assert!(fetch(&fake(&value), &verified, || now).is_ok());
     }
     #[test]
     fn expiry_and_network_failures_never_return_a_snapshot() {

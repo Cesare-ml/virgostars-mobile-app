@@ -127,7 +127,10 @@ impl LoginCoordinator {
             return Err(CoordinatorError::Authorization);
         }
         let verified = android_connected_session::verify(transport, grant, &now)
-            .map_err(|_| CoordinatorError::Authorization)?;
+            .map_err(|error| match error {
+                SessionError::Network => CoordinatorError::Network,
+                _ => CoordinatorError::Authorization,
+            })?;
         *state = State::Connected(Arc::new(verified));
         Ok(())
     }
@@ -273,6 +276,9 @@ mod tests {
     struct Transport {
         challenge: String,
         profile: &'static str,
+        snapshot_sequence: Cell<u64>,
+        snapshot_status: Cell<u16>,
+        recheck_status: Cell<u16>,
         write_scope: bool,
         session_calls: Cell<usize>,
         reject_recheck: bool,
@@ -323,6 +329,9 @@ mod tests {
                     body: vec![],
                 });
             }
+            if n > 1 && self.recheck_status.get() != 200 {
+                return Ok(SessionResponse { status: self.recheck_status.get(), content_type: String::new(), body: vec![] });
+            }
             let profile = if n > 1 && self.profile_changed {
                 "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
             } else {
@@ -340,8 +349,8 @@ mod tests {
             _: Duration,
             _: usize,
         ) -> Result<SnapshotResponse, ()> {
-            Ok(SnapshotResponse {status:200,content_type:"application/json".into(),body:format!(
-                r#"{{"contractVersion":1,"cursor":{{"epoch":"{}","changeSeq":"42"}},"charts":[]}}"#,self.profile).into_bytes()})
+            Ok(SnapshotResponse {status:self.snapshot_status.get(),content_type:"application/json".into(),body:format!(
+                r#"{{"contractVersion":1,"cursor":{{"epoch":"{}","changeSeq":"{}"}},"charts":[]}}"#,self.profile,self.snapshot_sequence.get()).into_bytes()})
         }
     }
     struct Fixture(PathBuf);
@@ -392,6 +401,9 @@ mod tests {
         let transport = Transport {
             challenge: fields["code_challenge"].clone(),
             profile: PROFILE,
+            snapshot_sequence: Cell::new(42),
+            snapshot_status: Cell::new(200),
+            recheck_status: Cell::new(200),
             write_scope: false,
             session_calls: Cell::new(0),
             reject_recheck: false,
@@ -588,6 +600,46 @@ mod tests {
             coordinator.synchronize(&transport, &cache, &keys, || now),
             Err(CoordinatorError::Authorization)
         ));
+    }
+    #[test]
+    fn older_server_snapshot_is_not_reported_as_a_successful_sync() {
+        let now = Instant::now();
+        let coordinator = LoginCoordinator::new(CONSENT, REDIRECT);
+        let (_, transport, callback) = start_login(&coordinator, now);
+        coordinator.accept(&callback, &transport, || now).unwrap();
+        let fixture = Fixture::new();
+        let cache = SnapshotCache::in_native_directory(&fixture.0);
+        let keys = keys();
+        coordinator.synchronize(&transport, &cache, &keys, || now).unwrap();
+        transport.snapshot_sequence.set(41);
+        assert!(matches!(coordinator.synchronize(&transport, &cache, &keys, || now), Err(CoordinatorError::Cache)));
+        assert_eq!(coordinator.status(now), Ok(LoginStatus::Connected));
+        let state = coordinator.state.lock().unwrap();
+        let State::Connected(session) = &*state else { panic!("no synthetic session"); };
+        assert_eq!(cache.prepare(session, &keys, now).unwrap().1.unwrap().change_seq(), 42);
+    }
+    #[test]
+    fn transient_server_errors_preserve_session_and_cached_snapshot() {
+        for status in [408, 429, 500, 503] {
+            for fail_recheck in [false, true] {
+                let now = Instant::now();
+                let coordinator = LoginCoordinator::new(CONSENT, REDIRECT);
+                let (_, transport, callback) = start_login(&coordinator, now);
+                coordinator.accept(&callback, &transport, || now).unwrap();
+                let fixture = Fixture::new();
+                let cache = SnapshotCache::in_native_directory(&fixture.0);
+                let keys = keys();
+                coordinator.synchronize(&transport, &cache, &keys, || now).unwrap();
+                if fail_recheck { transport.recheck_status.set(status); }
+                else { transport.snapshot_status.set(status); }
+                transport.snapshot_sequence.set(43);
+                assert!(matches!(coordinator.synchronize(&transport, &cache, &keys, || now), Err(CoordinatorError::Network)));
+                assert_eq!(coordinator.status(now), Ok(LoginStatus::Connected));
+                let state = coordinator.state.lock().unwrap();
+                let State::Connected(session) = &*state else { panic!("no synthetic session"); };
+                assert_eq!(cache.prepare(session, &keys, now).unwrap().1.unwrap().change_seq(), 42);
+            }
+        }
     }
     #[test]
     fn revoked_or_changed_account_after_download_cannot_write_the_cache() {

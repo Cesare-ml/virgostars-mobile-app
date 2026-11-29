@@ -128,8 +128,11 @@ fn check<T: SessionTransport>(
     if now() >= expires {
         return Err(SessionError::Expired);
     }
-    if response.status != 200 {
-        return Err(SessionError::Rejected);
+    match response.status {
+        200 => {},
+        401 | 403 => return Err(SessionError::Rejected),
+        408 | 429 | 500..=599 => return Err(SessionError::Network),
+        _ => return Err(SessionError::Invalid),
     }
     if bytes.is_empty() || bytes.len() > MAX_RESPONSE {
         return Err(SessionError::Invalid);

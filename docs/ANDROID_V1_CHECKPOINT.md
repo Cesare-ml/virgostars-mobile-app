@@ -94,6 +94,18 @@ after the application and release gates are ready.
   An explicit offline access/revocation policy, safe key provisioning and
   device-level interrupted-write testing also remain open. The existing local
   chart archive is neither migrated nor changed by this prototype.
+- The experimental account snapshot validates real Gregorian dates and clock
+  values using Desktop-derived civil rules, preserving unknown times as null.
+  A response with a cursor older than the cached cursor for the same verified
+  profile is rejected before replacing the encrypted cache; equal and newer
+  cursors remain eligible. Synthetic tests exercise this through the native
+  coordinator as well as the cache. This is read-only and does not implement
+  editable archive import, bidirectional sync or a production login.
+  HTTP 408, 429 and 5xx during snapshot or grant revalidation are treated as
+  temporary network failures without replacing the cache or dropping the
+  still-unexpired in-memory session; 401/403 still reject the grant. Cached
+  snapshots with previously accepted invalid civil values fail closed and are
+  not automatically erased or migrated.
 - The default-off `android-login-coordinator-experimental` feature connects the
   native PKCE attempt, token exchange, verified session, snapshot reader and
   encrypted cache. The coordinator rechecks the server session after download,

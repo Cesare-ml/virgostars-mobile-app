@@ -173,6 +173,12 @@ impl SnapshotCache {
         if current != baseline.digest {
             return Err(CacheError::Conflict);
         }
+        // A valid but older response must not replace a newer cached snapshot.
+        // The verified profile is the cursor epoch, so sequences are compared
+        // only within the same profile and after the baseline check.
+        if stored.as_ref().is_some_and(|(prior, _)| snapshot.change_seq() < prior.change_seq()) {
+            return Err(CacheError::Conflict);
+        }
         // Never create or replace a key here: it could strand an existing
         // offline archive or a different profile's encrypted cache.
         let key = load_key(keys)?;
@@ -383,6 +389,29 @@ mod tests {
             snapshot(A, 2).json()
         );
         assert_eq!(fs::read_dir(&fixture.dir).unwrap().count(), 1); // staging was removed
+    }
+    #[test]
+    fn a_server_snapshot_with_an_older_cursor_never_replaces_the_cache() {
+        let fixture = Fixture::new();
+        let cache = fixture.cache();
+        let keys = keys();
+        let now = Instant::now();
+        let a = session(A, now);
+        let b = session(B, now);
+        let (base, _) = cache.prepare(&a, &keys, now).unwrap();
+        cache.commit(&a, &keys, base, snapshot(A, 42), || now).unwrap();
+        let old_ciphertext = fs::read(cache.path(A)).unwrap();
+        let (base, _) = cache.prepare(&a, &keys, now).unwrap();
+        assert_eq!(cache.commit(&a, &keys, base, snapshot(A, 41), || now), Err(CacheError::Conflict));
+        assert_eq!(fs::read(cache.path(A)).unwrap(), old_ciphertext);
+        assert_eq!(cache.prepare(&a, &keys, now).unwrap().1.unwrap().change_seq(), 42);
+        let (base_b, _) = cache.prepare(&b, &keys, now).unwrap();
+        cache.commit(&b, &keys, base_b, snapshot(B, 1), || now).unwrap();
+        let (base, _) = cache.prepare(&a, &keys, now).unwrap();
+        cache.commit(&a, &keys, base, snapshot(A, 42), || now).unwrap();
+        let (base, _) = cache.prepare(&a, &keys, now).unwrap();
+        cache.commit(&a, &keys, base, snapshot(A, 43), || now).unwrap();
+        assert_eq!(cache.prepare(&b, &keys, now).unwrap().1.unwrap().change_seq(), 1);
     }
     #[test]
     fn missing_wrong_or_unavailable_key_and_tampering_never_replace_data() {
