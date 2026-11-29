@@ -151,6 +151,7 @@ export class AppComponent implements OnInit, OnDestroy {
       case 'archive_corrupt': return it ? 'Archivio danneggiato; i dati non sono stati modificati.' : 'Archive damaged; the data was left unchanged.';
       case 'archive_newer': return it ? 'Archivio creato da una versione più recente.' : 'Archive was created by a newer version.';
       case 'archive_full': return it ? 'Archivio pieno.' : 'Archive is full.';
+      case 'archive_busy': return it ? 'Archivio in uso. Riprova tra poco.' : 'Archive is busy. Try again shortly.';
       case 'invalid_request': return it ? 'Dati del tema non validi per il salvataggio.' : 'Chart data is invalid for saving.';
       case 'not_found': return it ? 'Tema non trovato nell’archivio.' : 'Chart not found in the archive.';
       case 'not_native': return it ? 'Archivio disponibile solo nell’app Android.' : 'Archive is available only in the Android app.';

@@ -6,6 +6,7 @@ use jni::{JNIEnv, JavaVM, objects::{JByteArray, JObject, JString, JValue}};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -14,6 +15,7 @@ const MAGIC: &[u8;8] = b"VSKEY01\0";
 const IV_LEN: usize = 12;
 const WRAPPED_LEN: usize = KEY_LEN + 16;
 const ENVELOPE_LEN: usize = MAGIC.len() + IV_LEN + WRAPPED_LEN;
+static ARCHIVE_WORKER_BUSY: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn with_jni<T>(action: impl FnOnce(&mut JNIEnv<'_>) -> jni::errors::Result<T>) -> Result<T, KeyError> {
     let context = std::panic::catch_unwind(ndk_context::android_context).map_err(|_| KeyError::Unavailable)?;
@@ -133,12 +135,19 @@ impl KeyStore for AndroidKeyStore {
 }
 
 #[tauri::command]
-pub async fn chart_archive(request:ArchiveRequestV1)->ArchiveResponseV1 {
-    let failure=|| chart_archive::unavailable();
-    let Ok(folder)=no_backup_folder() else { return failure(); };
-    let Ok(duration)=SystemTime::now().duration_since(UNIX_EPOCH) else { return failure(); };
-    let Ok(now)=i64::try_from(duration.as_millis()) else { return failure(); };
-    chart_archive::handle(&ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&request,now)
+pub async fn chart_archive(request:ArchiveRequestV1)->Result<ArchiveResponseV1,&'static str> {
+    match crate::archive_worker::run(&ARCHIVE_WORKER_BUSY, move || {
+        let failure=|| chart_archive::unavailable();
+        let Ok(folder)=no_backup_folder() else { return failure(); };
+        let Ok(duration)=SystemTime::now().duration_since(UNIX_EPOCH) else { return failure(); };
+        let Ok(now)=i64::try_from(duration.as_millis()) else { return failure(); };
+        chart_archive::handle(&ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&request,now)
+    }).await {
+        Ok(response)=>Ok(response),
+        Err(crate::archive_worker::WorkerError::Busy)=>Ok(chart_archive::busy()),
+        // A panic may happen after persistence, so reject IPC instead of claiming no write.
+        Err(crate::archive_worker::WorkerError::Failed)=>Err("archive_worker_failed"),
+    }
 }
 
 #[tauri::command]

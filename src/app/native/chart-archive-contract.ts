@@ -21,7 +21,7 @@ export type ArchiveOperation =
 
 export type ArchiveFailure =
   | 'not_native' | 'invalid_request' | 'not_found' | 'archive_full'
-  | 'archive_unavailable' | 'archive_corrupt' | 'archive_newer' | 'archive_locked' | 'unavailable' | 'outcome_unknown';
+  | 'archive_unavailable' | 'archive_corrupt' | 'archive_newer' | 'archive_locked' | 'archive_busy' | 'unavailable' | 'outcome_unknown';
 
 export type ArchiveResult =
   | Readonly<{kind: 'ready'; charts: readonly SavedChartV1[]; legacyPresent: boolean}>
@@ -42,7 +42,7 @@ const ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 const UNSAFE_TEXT = /[\p{Cc}​-‏‪-‮⁦-⁩﻿]/u;
 const MAX_CHARTS = 5000;
 const FAILURES: readonly string[] = [
-  'invalid_request', 'not_found', 'archive_full', 'archive_unavailable', 'archive_corrupt', 'archive_newer', 'archive_locked',
+  'invalid_request', 'not_found', 'archive_full', 'archive_unavailable', 'archive_corrupt', 'archive_newer', 'archive_locked', 'archive_busy',
 ];
 
 function plainObject(x: unknown): x is Record<string, unknown> {
