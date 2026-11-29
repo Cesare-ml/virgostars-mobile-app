@@ -38,7 +38,7 @@ test('a native list is copied into detached frozen records', () => {
 });
 
 test('every archive failure state is passed through without details', () => {
-  for (const status of ['invalid_request', 'not_found', 'archive_full', 'archive_unavailable', 'archive_corrupt', 'archive_newer', 'archive_locked']) {
+  for (const status of ['invalid_request', 'not_found', 'archive_full', 'archive_unavailable', 'archive_corrupt', 'archive_newer', 'archive_locked', 'archive_busy']) {
     assert.deepEqual(decodeArchiveResponse({protocolVersion: 1, status, charts: null}), {status});
   }
 });
@@ -132,7 +132,7 @@ test('hostile accessors and proxies are rejected before transport without leakin
 test('browser preview, archive states and native failures stay distinct and opaque', async () => {
   const never = async () => { throw new Error('must not be called'); };
   assert.deepEqual(await requestArchive({isNative: () => false, invoke: never}, {operation: 'list'}), {kind: 'not_native'});
-  for (const status of ['not_found', 'archive_full', 'archive_corrupt', 'archive_newer', 'archive_unavailable', 'archive_locked']) {
+  for (const status of ['not_found', 'archive_full', 'archive_corrupt', 'archive_newer', 'archive_unavailable', 'archive_locked', 'archive_busy']) {
     const transport = native(() => ({protocolVersion: 1, status, charts: null}));
     assert.deepEqual(await requestArchive(transport, {operation: 'list'}), {kind: status});
   }
@@ -147,6 +147,7 @@ test('lost or malformed write responses are uncertain while explicit native fail
     assert.deepEqual(await requestArchive({isNative:()=>true, invoke:async()=>{throw Error('private');}}, operation), {kind:'outcome_unknown'});
     assert.deepEqual(await requestArchive(native(()=>({status:'ok'})), operation), {kind:'outcome_unknown'});
     assert.deepEqual(await requestArchive(native(()=>({protocolVersion:1,status:'archive_full'})), operation), {kind:'archive_full'});
+    assert.deepEqual(await requestArchive(native(()=>({protocolVersion:1,status:'archive_busy'})), operation), {kind:'archive_busy'});
     assert.deepEqual(await requestArchive({isNative:()=>{throw Error('private');}, invoke:async()=>null}, operation), {kind:'unavailable'});
   }
 });

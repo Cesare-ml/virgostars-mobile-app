@@ -88,7 +88,7 @@ pub struct SavedChartV1 {
 pub struct ArchiveResponseV1 {
     pub protocol_version: u8,
     /// `ok`, `invalid_request`, `not_found`, `archive_full`, `archive_unavailable`,
-    /// `archive_corrupt`, `archive_newer` or `archive_locked`.
+    /// `archive_corrupt`, `archive_newer`, `archive_locked` or `archive_busy`.
     pub status: &'static str,
     /// The whole archive after the operation, present only with `ok`.
     pub charts: Option<Vec<SavedChartV1>>,
@@ -110,6 +110,8 @@ fn failure(status: Failure) -> ArchiveResponseV1 {
 }
 #[cfg(all(target_os = "android", feature = "archive-mobile"))]
 pub fn unavailable() -> ArchiveResponseV1 { failure("archive_unavailable") }
+#[cfg(all(target_os = "android", feature = "archive-mobile"))]
+pub fn busy() -> ArchiveResponseV1 { failure("archive_busy") }
 
 /// Lowercase canonical UUID text, e.g. from `crypto.randomUUID()`.
 fn valid_id(id: &str) -> bool {

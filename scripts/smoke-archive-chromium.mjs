@@ -45,6 +45,7 @@ await page.addInitScript(()=>{
       }
       if(request.operation==='list' && globalThis.failNextArchiveList) {globalThis.failNextArchiveList=false;throw Error('synthetic unavailable list');}
       if(request.operation==='save') {
+        if(globalThis.busyNextArchive){globalThis.busyNextArchive=false;return {protocolVersion:1,status:'archive_busy'};}
         if(globalThis.failNextArchive){globalThis.failNextArchive=false;return {protocolVersion:1,status:'archive_full'};}
         const index=charts.findIndex(x=>x.id===request.chart.id), previous=index<0?null:charts[index];
         const chart={...request.chart,createdAtMs:previous?.createdAtMs??1000,updatedAtMs:2000};
@@ -96,6 +97,10 @@ try {
   await page.getByLabel('Latitudine (nord positiva)').fill('41');
   await page.getByLabel('Longitudine (est positiva)').fill('12');
   const calculationsBeforeSave=await page.evaluate(()=>globalThis.calculationCount);
+  await page.evaluate(()=>{globalThis.busyNextArchive=true;});
+  await page.getByRole('button',{name:'Salva',exact:true}).click();
+  await page.getByText('Archivio in uso. Riprova tra poco.').waitFor();
+  assert.equal(await page.evaluate(()=>globalThis.calculationCount),calculationsBeforeSave,'busy archive must not start calculation');
   await page.evaluate(()=>{globalThis.failNextArchive=true;});
   await page.getByRole('button',{name:'Salva',exact:true}).click();
   await page.getByText('Archivio pieno.').waitFor();

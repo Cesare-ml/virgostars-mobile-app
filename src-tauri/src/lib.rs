@@ -45,6 +45,8 @@ mod archive_keys;
 mod archive_vault;
 #[cfg(any(all(test, feature = "archive-experimental"), all(target_os = "android", feature = "archive-mobile")))]
 mod chart_archive;
+#[cfg(any(all(test, feature = "archive-experimental"), all(target_os = "android", feature = "archive-mobile")))]
+mod archive_worker;
 #[cfg(all(target_os = "android", feature = "archive-mobile"))]
 mod android_archive;
 #[cfg(any(all(test, feature = "archive-mobile"), all(target_os = "android", feature = "archive-mobile")))]
