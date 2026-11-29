@@ -17,6 +17,14 @@ expired response is shown in the interface, and an app restart also clears
 the partial file. Local simulated-clock tests do not establish physical-device
 background or power-loss behavior.
 
+Native import and status file operations run on blocking workers rather than
+the asynchronous command executor. Admission is bounded to one import worker
+and one independent status worker; overlapping requests receive `busy`. The
+session lock still serializes staging, expiration and finalization. Cancelling
+the WebView request does not stop an already running native worker; the
+uncertain-finalization behavior above still applies. Local concurrency tests
+do not establish responsiveness on physical devices or slow storage.
+
 In the same settings section, select `deltat.data` and `historic_deltat.data` together, optionally adding `deltat.preds`; filenames must match exactly. For an update, select the complete new set again. Without the predictions file, the table ends at its last observation; if supplied, predictions must include usable points after the last observation. Each input is limited to 4 MiB. The app validates the combined continuous series with the shared core and atomically replaces the previous set as one bundle; an incomplete, inconsistent or cancelled update leaves the old set in place. The displayed table dates describe the source data: the current time policy starts at 1900 and is further limited by DE441 coverage.
 
 For Chiron, select a compatible JPL type 21 small-body SPK of at most 32 MiB. The core checks its format, target 2060 Chiron, heliocentric centre (NAIF 10, Sun) and a sample state before replacement. Coverage is shown as TDB dates; Chiron is unavailable outside its file's coverage. The engine reloads imported USNO and Chiron on the next calculation, and existing charts should be recalculated. All checks are structural and do not establish authenticity or scientific accuracy; no files are downloaded or provided by the app.
