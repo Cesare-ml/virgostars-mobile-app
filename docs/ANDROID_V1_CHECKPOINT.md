@@ -131,6 +131,13 @@ after the application and release gates are ready.
   backend currently does not issue Android refresh credentials. Concurrent
   login/logout, server revocation, OS lifecycle and real-device behavior must
   be integrated and tested before this can establish persistent sessions.
+- An additional isolated native refresh adapter uses the existing fixed token
+  endpoint, bounded HTTPS transport and session verifier. It rejects widened
+  scopes, malformed responses, reused replacement tokens and unverifiable
+  sessions; an uncertain response leaves the old token in flight. Synthetic
+  tests exercise the adapter and rotation together. It is not wired to login,
+  Keystore provisioning, logout or account IPC, and has not been exercised
+  against a staging server or a real account.
 - The opt-in `npm run android:app-link:prepare` command patches only a compatible
   local Tauri-generated Android project with the candidate callback
   `https://virgostars.it/android/oauth/callback`. The Activity takes matching

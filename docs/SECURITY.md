@@ -59,6 +59,12 @@ to Android Keystore, the account coordinator, a real endpoint or IPC. Platform
 key provisioning, process lifecycle, explicit revocation and synchronization
 of login/logout remain unresolved before it can protect a real session.
 
+An isolated refresh adapter now reuses the existing fixed HTTPS endpoint and
+native session verifier. It only returns a read-only, profile-verified session
+and a new token; malformed or ambiguous responses leave the one-use rotation
+in flight. It is not invoked by the account command or a released build and has
+not been validated against a real service.
+
 The experimental snapshot cache also rejects a response whose sequence is older
 than the last cached sequence for that verified profile; invalid civil dates or
 clock times fail validation instead of being converted or guessed. Transient

@@ -29,3 +29,5 @@ mod android_login_coordinator;
 mod android_refresh_cycle;
 #[path = "../../../src-tauri/src/android_refresh_store.rs"]
 mod android_refresh_store;
+#[path = "../../../src-tauri/src/android_refresh_transport.rs"]
+mod android_refresh_transport;
