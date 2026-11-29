@@ -34,6 +34,9 @@ mod android_refresh_cycle;
 mod android_refresh_store;
 #[cfg(all(target_os = "android", feature = "android-login-coordinator-experimental"))]
 #[allow(dead_code)]
+mod android_refresh_transport;
+#[cfg(all(target_os = "android", feature = "android-login-coordinator-experimental"))]
+#[allow(dead_code)]
 mod android_system_browser;
 #[cfg(all(target_os = "android", feature = "android-login-coordinator-experimental"))]
 #[allow(dead_code)]

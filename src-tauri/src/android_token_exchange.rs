@@ -51,6 +51,13 @@ pub(crate) struct UnverifiedGrant {
     expires: Instant,
 }
 impl UnverifiedGrant {
+    /// Build a native-only grant from a strictly checked refresh response.
+    pub(crate) fn from_refresh(bearer:String, expires_in:u64, scope:&str, now:Instant) -> Result<Self, ()> {
+        let bearer=Zeroizing::new(bearer);
+        if !plausible_bearer(&bearer) || expires_in==0 || expires_in>900 || scope!="chart_sync:read" {return Err(());}
+        let expires=now.checked_add(Duration::from_secs(expires_in)).ok_or(())?;
+        Ok(Self{bearer,scope:TokenScope::Read,expires})
+    }
     pub(crate) fn bearer(&self) -> &str {
         &self.bearer
     }
@@ -95,7 +102,7 @@ pub(crate) enum ExchangeError {
     Rejected,
 }
 
-fn valid_secret(value: &str) -> bool {
+pub(crate) fn valid_secret(value: &str) -> bool {
     value.len() == 43
         && value
             .bytes()
