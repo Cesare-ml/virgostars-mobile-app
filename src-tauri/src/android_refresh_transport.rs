@@ -1,7 +1,9 @@
 //! Native-only refresh adapter for the isolated rotation candidate. No IPC or
 //! automatic login is enabled. Uses the existing fixed endpoint and transport.
 use crate::android_connected_session::{self, SessionTransport, VerifiedSession};
-use crate::android_refresh_cycle::{Credential, RefreshTransport, TransportFailure};
+use crate::android_refresh_cycle::{
+    Credential, RefreshTransport, RevokeTransport, TransportFailure,
+};
 use crate::android_token_exchange::{self, TokenTransport, TOKEN_ENDPOINT};
 use std::time::{Duration, Instant};
 use url::form_urlencoded;
@@ -29,6 +31,45 @@ impl Drop for Payload {
 pub(crate) struct NetworkRefresh<'a, T, F> {
     pub(crate) transport: &'a T,
     pub(crate) now: F,
+}
+
+pub(crate) struct NetworkRevoke<'a, T> {
+    pub(crate) transport: &'a T,
+}
+
+impl<T: TokenTransport> RevokeTransport for NetworkRevoke<'_, T> {
+    fn revoke(&self, token: &str) -> Result<(), ()> {
+        if !android_token_exchange::valid_secret(token) {
+            return Err(());
+        }
+        let mut fields = form_urlencoded::Serializer::new(String::new());
+        fields
+            .append_pair("grant_type", "revoke")
+            .append_pair("client_id", "virgostars-android")
+            .append_pair("refresh_token", token);
+        let body = Zeroizing::new(fields.finish());
+        let response = self
+            .transport
+            .post_form(TOKEN_ENDPOINT, &body, TIMEOUT, MAX_RESPONSE)?;
+        let bytes = Zeroizing::new(response.body);
+        if response.status != 200 || bytes.is_empty() || bytes.len() > MAX_RESPONSE {
+            return Err(());
+        }
+        let content_type = response.content_type.to_ascii_lowercase();
+        if content_type != "application/json" && content_type != "application/json; charset=utf-8" {
+            return Err(());
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Reply {
+            status: String,
+        }
+        let reply: Reply = serde_json::from_slice(&bytes).map_err(|_| ())?;
+        if reply.status != "revoked" {
+            return Err(());
+        }
+        Ok(())
+    }
 }
 impl<T: TokenTransport + SessionTransport, F: Fn() -> Instant> RefreshTransport
     for NetworkRefresh<'_, T, F>
@@ -97,6 +138,50 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     const PROFILE: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    #[test]
+    fn revoke_accepts_only_the_strict_idempotent_server_acknowledgement() {
+        struct Revoker {
+            status: u16,
+            body: &'static str,
+        }
+        impl TokenTransport for Revoker {
+            fn post_form(
+                &self,
+                endpoint: &str,
+                body: &str,
+                _: Duration,
+                _: usize,
+            ) -> Result<TokenResponse, ()> {
+                assert_eq!(endpoint, TOKEN_ENDPOINT);
+                let fields: HashMap<_, _> = form_urlencoded::parse(body.as_bytes())
+                    .into_owned()
+                    .collect();
+                assert_eq!(fields.len(), 3);
+                assert_eq!(fields["grant_type"], "revoke");
+                assert_eq!(fields["client_id"], "virgostars-android");
+                assert_eq!(fields["refresh_token"], "a".repeat(43));
+                Ok(TokenResponse {
+                    status: self.status,
+                    content_type: "application/json".into(),
+                    body: self.body.as_bytes().to_vec(),
+                })
+            }
+        }
+        for (status, body, ok) in [
+            (200, r#"{"status":"revoked"}"#, true),
+            (200, r#"{"status":"revoked","extra":1}"#, false),
+            (200, r#"{"status":"pending"}"#, false),
+            (503, r#"{"status":"revoked"}"#, false),
+        ] {
+            let client = Revoker { status, body };
+            assert_eq!(
+                NetworkRevoke { transport: &client }
+                    .revoke(&"a".repeat(43))
+                    .is_ok(),
+                ok
+            );
+        }
+    }
     struct Fake {
         status: u16,
         body: String,

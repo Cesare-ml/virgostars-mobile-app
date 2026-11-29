@@ -2,6 +2,9 @@
 //! `refresh_cycle.rs` and `refresh_credential_store.rs` (CPAL-1.0).
 //! No IPC, real transport or platform credential store is registered here.
 use crate::android_connected_session::{profile_id, VerifiedSession};
+use crate::android_connected_session::{self, SessionTransport};
+use crate::android_login_attempt::LoginDecision;
+use crate::android_token_exchange::{self, TokenTransport};
 use std::sync::Mutex;
 use std::time::Instant;
 use zeroize::Zeroizing;
@@ -51,6 +54,8 @@ impl Credential {
 pub(crate) trait CredentialStore {
     fn load(&self) -> Result<Option<Credential>, ()>;
     fn store(&self, value: &Credential) -> Result<(), ()>;
+    fn can_store(&self) -> Result<(), ()> { Ok(()) }
+    fn delete(&self) -> Result<(), ()> { Err(()) }
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RefreshError { NoCredential, Offline, Uncertain, Invalid, Storage }
@@ -59,6 +64,42 @@ pub(crate) trait RefreshTransport {
     fn reachable(&self) -> bool { true }
     /// The returned session must already be revalidated against the server.
     fn refresh_and_verify(&self, token:&str) -> Result<(VerifiedSession, Credential), TransportFailure>;
+}
+pub(crate) trait RevokeTransport {
+    /// This endpoint must be idempotent even if an earlier reply was lost.
+    fn revoke(&self, token:&str) -> Result<(), ()>;
+}
+
+/// Persist the revocation intent before I/O. A lost response leaves a marker
+/// that blocks refresh and can be retried against the idempotent endpoint.
+pub(crate) fn disconnect<S:CredentialStore,T:RevokeTransport>(store:&S,transport:&T)->Result<(),RefreshError> {
+    let _guard=REFRESH_LOCK.lock().map_err(|_|RefreshError::Storage)?;
+    let Some(mut credential)=store.load().map_err(|_|RefreshError::Storage)? else { return Ok(()); };
+    if !credential.revoke_pending() {
+        credential.mark_revoke_pending();
+        store.store(&credential).map_err(|_|RefreshError::Storage)?;
+    }
+    transport.revoke(credential.token()).map_err(|_|RefreshError::Uncertain)?;
+    store.delete().map_err(|_|RefreshError::Storage)
+}
+
+/// First persistent exchange. The existing credential is never silently
+/// replaced, and the newly received secret is persisted only after the
+/// server has verified the account. The caller must also serialize account
+/// selection and logout around this operation.
+pub(crate) fn connect_once<S:CredentialStore,T:TokenTransport+SessionTransport>(
+    store:&S, transport:&T, decision:LoginDecision, now:impl Fn()->Instant,
+) -> Result<VerifiedSession,RefreshError> {
+    let _guard=REFRESH_LOCK.lock().map_err(|_|RefreshError::Storage)?;
+    if store.load().map_err(|_|RefreshError::Storage)?.is_some() { return Err(RefreshError::Storage); }
+    store.can_store().map_err(|_|RefreshError::Storage)?;
+    let (grant,token)=android_token_exchange::exchange_persistent(transport,decision,now())
+        .map_err(|_|RefreshError::Uncertain)?;
+    let session=android_connected_session::verify(transport,grant,&now).map_err(|_|RefreshError::Uncertain)?;
+    if session.remaining_seconds(now())==0 { return Err(RefreshError::Uncertain); }
+    let credential=Credential::ready(session.profile_ref(),token.to_string()).map_err(|_|RefreshError::Uncertain)?;
+    store.store(&credential).map_err(|_|RefreshError::Storage)?;
+    Ok(session)
 }
 
 /// Mark the old credential before network I/O. An interrupted request or an

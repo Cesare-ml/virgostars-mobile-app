@@ -87,10 +87,16 @@ struct Payload {
     access_token: String,
     expires_in: u64,
     scope: String,
+    #[serde(default, deserialize_with = "present_secret")]
+    refresh_token: Option<String>,
+}
+fn present_secret<'de,D:serde::Deserializer<'de>>(deserializer:D)->Result<Option<String>,D::Error> {
+    <String as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 impl Drop for Payload {
     fn drop(&mut self) {
         self.access_token.zeroize();
+        if let Some(token) = self.refresh_token.as_mut() { token.zeroize(); }
     }
 }
 
@@ -120,12 +126,32 @@ pub(crate) fn plausible_bearer(value: &str) -> bool {
 }
 
 /// Consumes the approved code exactly once. Never retries an uncertain POST.
-/// The current Android server contract does not issue a persistent credential.
 pub(crate) fn exchange<T: TokenTransport>(
     transport: &T,
     decision: LoginDecision,
     now: Instant,
 ) -> Result<UnverifiedGrant, ExchangeError> {
+    let (grant, _) = exchange_inner(transport, decision, now, false)?;
+    Ok(grant)
+}
+
+/// The credential is unverified until the grant's session is checked and
+/// bound to a profile by the caller. It never crosses the WebView boundary.
+pub(crate) fn exchange_persistent<T: TokenTransport>(
+    transport: &T,
+    decision: LoginDecision,
+    now: Instant,
+) -> Result<(UnverifiedGrant, Zeroizing<String>), ExchangeError> {
+    let (grant, token) = exchange_inner(transport, decision, now, true)?;
+    Ok((grant, token.ok_or(ExchangeError::Invalid)?))
+}
+
+fn exchange_inner<T: TokenTransport>(
+    transport: &T,
+    decision: LoginDecision,
+    now: Instant,
+    persistent: bool,
+) -> Result<(UnverifiedGrant, Option<Zeroizing<String>>), ExchangeError> {
     let LoginDecision::Approved(approved) = decision else {
         return Err(ExchangeError::Denied);
     };
@@ -140,6 +166,7 @@ pub(crate) fn exchange<T: TokenTransport>(
         .append_pair("redirect_uri", &redirect)
         .append_pair("code", &code)
         .append_pair("code_verifier", &verifier);
+    if persistent { fields.append_pair("persistent", "true"); }
     let body = Zeroizing::new(fields.finish());
     if body.len() > MAX_FORM {
         return Err(ExchangeError::Invalid);
@@ -160,6 +187,10 @@ pub(crate) fn exchange<T: TokenTransport>(
     }
     let mut payload: Payload =
         serde_json::from_slice(&bytes).map_err(|_| ExchangeError::Invalid)?;
+    let refresh = payload.refresh_token.take().map(Zeroizing::new);
+    if persistent != refresh.is_some() || refresh.as_ref().is_some_and(|token| !valid_secret(token)) {
+        return Err(ExchangeError::Invalid);
+    }
     let bearer = Zeroizing::new(std::mem::take(&mut payload.access_token));
     if payload.token_type != "Bearer"
         || !plausible_bearer(&bearer)
@@ -175,11 +206,11 @@ pub(crate) fn exchange<T: TokenTransport>(
     let expires = now
         .checked_add(Duration::from_secs(payload.expires_in))
         .ok_or(ExchangeError::Invalid)?;
-    Ok(UnverifiedGrant {
+    Ok((UnverifiedGrant {
         bearer,
         scope,
         expires,
-    })
+    }, refresh))
 }
 
 #[cfg(test)]
@@ -194,6 +225,13 @@ mod tests {
         content_type: &'static str,
         response: Vec<u8>,
         fail: bool,
+        session_status: u16,
+    }
+    impl crate::android_connected_session::SessionTransport for Fake {
+        fn get_session(&self,_:&str,_:&str,_:Duration,_:usize)->Result<crate::android_connected_session::SessionResponse,()> {
+            Ok(crate::android_connected_session::SessionResponse { status:self.session_status,
+                content_type:"application/json".into(), body:br#"{"contractVersion":1,"status":"active","scope":"chart_sync:read","profileRef":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}"#.to_vec() })
+        }
     }
     impl TokenTransport for Fake {
         fn post_form(
@@ -210,7 +248,8 @@ mod tests {
             let fields: HashMap<_, _> = form_urlencoded::parse(body.as_bytes())
                 .into_owned()
                 .collect();
-            assert_eq!(fields.len(), 5);
+            assert_eq!(fields.len(), if fields.contains_key("persistent") { 6 } else { 5 });
+            if let Some(persistent) = fields.get("persistent") { assert_eq!(persistent, "true"); }
             assert_eq!(fields["grant_type"], "authorization_code");
             assert_eq!(fields["client_id"], "virgostars-android");
             assert_eq!(fields["redirect_uri"], "https://example.test/callback");
@@ -262,6 +301,7 @@ mod tests {
             content_type: "application/json",
             response: body(scope),
             fail: false,
+            session_status: 200,
         }
     }
 
@@ -275,6 +315,47 @@ mod tests {
         assert_eq!(grant.remaining_seconds(now), 900);
         assert!(plausible_bearer(grant.bearer()));
         assert_eq!(client.calls.get(), 1);
+    }
+    #[test]
+    fn persistent_exchange_requires_exactly_one_valid_refresh_credential() {
+        let now=Instant::now();
+        let mut client=fake("chart_sync:read");
+        assert!(matches!(exchange_persistent(&client,approved(),now),Err(ExchangeError::Invalid)));
+        let base=String::from_utf8(body("chart_sync:read")).unwrap();
+        let with_token=base.replacen('}', &format!(",\"refresh_token\":\"{}\"}}", "r".repeat(43)),1);
+        client.response=with_token.clone().into_bytes();
+        let (_,token)=exchange_persistent(&client,approved(),now).unwrap_or_else(|_| panic!("persistent grant rejected"));
+        assert_eq!(token.as_str(),"r".repeat(43));
+        assert!(matches!(exchange(&client,approved(),now),Err(ExchangeError::Invalid)));
+        client.response=with_token.replace(&"r".repeat(43),"bad").into_bytes();
+        assert!(matches!(exchange_persistent(&client,approved(),now),Err(ExchangeError::Invalid)));
+        client.response=with_token.replace("chart_sync:read","chart_sync:read chart_sync:charts:write").into_bytes();
+        assert!(matches!(exchange_persistent(&client,approved(),now),Err(ExchangeError::Invalid)));
+    }
+    #[test]
+    fn first_persistent_login_saves_only_a_verified_profile_and_never_overwrites() {
+        use crate::android_refresh_cycle::{connect_once,Credential,CredentialStore,RefreshError};
+        use std::cell::RefCell;
+        struct Store(RefCell<Option<Zeroizing<Vec<u8>>>>);
+        impl CredentialStore for Store {
+            fn load(&self)->Result<Option<Credential>,()> { self.0.borrow().as_ref().map(|v|Credential::decode(v)).transpose() }
+            fn store(&self,value:&Credential)->Result<(),()> { *self.0.borrow_mut()=Some(value.encode()); Ok(()) }
+        }
+        let now=Instant::now();
+        let mut client=fake("chart_sync:read");
+        let base=String::from_utf8(body("chart_sync:read")).unwrap();
+        client.response=base.replacen('}', &format!(",\"refresh_token\":\"{}\"}}", "r".repeat(43)),1).into_bytes();
+        let store=Store(RefCell::new(None));
+        client.session_status=401;
+        assert!(matches!(connect_once(&store,&client,approved(),||now),Err(RefreshError::Uncertain)));
+        assert!(store.load().unwrap().is_none());
+        client.session_status=200;
+        let verified=connect_once(&store,&client,approved(),||now).unwrap();
+        assert_eq!(verified.profile_ref(),"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+        assert_eq!(store.load().unwrap().unwrap().token(),"r".repeat(43));
+        let calls=client.calls.get();
+        assert!(matches!(connect_once(&store,&client,approved(),||now),Err(RefreshError::Storage)));
+        assert_eq!(client.calls.get(),calls);
     }
     #[test]
     fn denial_never_dispatches() {

@@ -2,19 +2,43 @@
 //! supplies a dedicated OS-wrapped key and serializes login/refresh/logout.
 //! No IPC, automatic provisioning or production activation is registered.
 use crate::android_refresh_cycle::{Credential, CredentialStore};
-use crate::archive_keys::KeyStore;
+use crate::archive_keys::{new_key, KeyStore};
 use crate::archive_vault;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 const MAX_SEALED: u64 = 512;
+static PROVISION_LOCK: Mutex<()> = Mutex::new(());
 pub(crate) struct EncryptedRefreshStore<'a> { directory:PathBuf, keys:&'a dyn KeyStore }
 impl<'a> EncryptedRefreshStore<'a> {
     pub(crate) fn new(directory:&Path, keys:&'a dyn KeyStore)->Self { Self{directory:directory.to_owned(),keys} }
     fn path(&self)->PathBuf { self.directory.join("refresh-credential.v1") }
+    /// Only a dedicated, empty directory can receive a new key. Never replace
+    /// a lost key while ciphertext or an interrupted write is present.
+    pub(crate) fn provision_key(&self)->Result<(),()> {
+        let _guard=PROVISION_LOCK.lock().map_err(|_|())?;
+        if self.keys.load().map_err(|_|())?.is_some() { return Ok(()); }
+        match fs::read_dir(&self.directory) {
+            Ok(mut entries)=>if entries.next().is_some(){return Err(());},
+            Err(error) if error.kind()==std::io::ErrorKind::NotFound=>(),
+            Err(_)=>return Err(()),
+        }
+        let fresh=new_key().map_err(|_|())?;
+        self.keys.store(&fresh).map_err(|_|())?;
+        let loaded=self.keys.load().map_err(|_|())?.ok_or(())?;
+        if *fresh != *loaded { return Err(()); }
+        Ok(())
+    }
 }
 impl CredentialStore for EncryptedRefreshStore<'_> {
+    fn can_store(&self)->Result<(),()> { self.keys.load().map_err(|_|())?.ok_or(())?; Ok(()) }
+    fn delete(&self)->Result<(),()> {
+        // Authenticate first: never erase an unreadable credential implicitly.
+        if self.load()?.is_some() { fs::remove_file(self.path()).map_err(|_|())?; }
+        Ok(())
+    }
     fn load(&self)->Result<Option<Credential>,()> {
         let path=self.path();
         match fs::symlink_metadata(&path) {
@@ -80,6 +104,26 @@ mod tests {
         }
     }
     #[test]
+    fn provisioning_refuses_to_replace_a_lost_key_or_interrupted_write() {
+        let fixture=Fixture::new();let keys=FakeKeyStore::empty();
+        let store=EncryptedRefreshStore::new(&fixture.0,&keys);
+        store.provision_key().unwrap();
+        let saved=keys.load().unwrap().unwrap();
+        store.store(&Credential::ready(PROFILE,"a".repeat(43)).unwrap()).unwrap();
+        let ciphertext=fs::read(store.path()).unwrap();
+        keys.key.borrow_mut().take();
+        assert!(store.provision_key().is_err());
+        assert!(keys.load().unwrap().is_none());
+        assert_eq!(fs::read(store.path()).unwrap(),ciphertext);
+        *keys.key.borrow_mut()=Some(*saved);
+        assert!(store.load().unwrap().is_some());
+        let other=Fixture::new();let other_keys=FakeKeyStore::empty();
+        let other_store=EncryptedRefreshStore::new(&other.0,&other_keys);
+        fs::write(other.0.join("refresh-staging-interrupted"),b"partial").unwrap();
+        assert!(other_store.provision_key().is_err());
+        assert!(other_keys.load().unwrap().is_none());
+    }
+    #[test]
     fn credential_is_encrypted_and_a_missing_key_never_replaces_it() {
         let fixture=Fixture::new();let keys=FakeKeyStore::empty();keys.store(&new_key().unwrap()).unwrap();
         let store=EncryptedRefreshStore::new(&fixture.0,&keys);
@@ -127,5 +171,93 @@ mod tests {
         assert!(reopened.load().unwrap().unwrap().in_flight());
         assert!(matches!(refresh_once(&reopened,&remote,||now),Err(RefreshError::Uncertain)));
         assert_eq!(remote.calls.get(),1);
+    }
+    #[test]
+    fn disconnect_persists_intent_and_retries_after_a_lost_reply() {
+        use crate::android_refresh_cycle::{disconnect,refresh_once,RefreshError,RefreshTransport,RevokeTransport,TransportFailure};
+        use crate::android_connected_session::VerifiedSession;
+        use std::cell::Cell;
+        use std::time::Instant;
+        struct Server { fail:Cell<bool>, calls:Cell<usize> }
+        impl RevokeTransport for Server {
+            fn revoke(&self,token:&str)->Result<(),()> {
+                assert_eq!(token,"a".repeat(43));self.calls.set(self.calls.get()+1);
+                if self.fail.get() {Err(())} else {Ok(())}
+            }
+        }
+        impl RefreshTransport for Server {
+            fn refresh_and_verify(&self,_:&str)->Result<(VerifiedSession,Credential),TransportFailure> {panic!("revocation must block refresh")}
+        }
+        let fixture=Fixture::new();let keys=FakeKeyStore::empty();
+        let store=EncryptedRefreshStore::new(&fixture.0,&keys);
+        store.provision_key().unwrap();
+        store.store(&Credential::ready(PROFILE,"a".repeat(43)).unwrap()).unwrap();
+        let server=Server{fail:Cell::new(true),calls:Cell::new(0)};
+        assert!(matches!(disconnect(&store,&server),Err(RefreshError::Uncertain)));
+        let reopened=EncryptedRefreshStore::new(&fixture.0,&keys);
+        assert!(reopened.load().unwrap().unwrap().revoke_pending());
+        assert!(matches!(refresh_once(&reopened,&server,Instant::now),Err(RefreshError::Uncertain)));
+        server.fail.set(false);
+        disconnect(&reopened,&server).unwrap();
+        assert!(reopened.load().unwrap().is_none());
+        assert_eq!(server.calls.get(),2);
+        disconnect(&reopened,&server).unwrap();
+        assert_eq!(server.calls.get(),2);
+    }
+    #[test]
+    fn persistent_login_rotation_and_disconnect_use_one_encrypted_store() {
+        use crate::android_refresh_cycle::{connect_once,disconnect,refresh_once};
+        use crate::android_refresh_transport::{NetworkRefresh,NetworkRevoke};
+        use crate::android_token_exchange::{TokenResponse,TokenTransport};
+        use crate::android_connected_session::{SessionResponse,SessionTransport};
+        use crate::android_login_attempt::AndroidLoginAttempt;
+        use std::cell::Cell;
+        use std::collections::HashMap;
+        use std::time::{Duration,Instant};
+        use url::form_urlencoded;
+        struct Server { calls:Cell<usize> }
+        impl TokenTransport for Server {
+            fn post_form(&self,_:&str,body:&str,_:Duration,_:usize)->Result<TokenResponse,()> {
+                self.calls.set(self.calls.get()+1);
+                let fields:HashMap<_,_>=form_urlencoded::parse(body.as_bytes()).into_owned().collect();
+                assert_eq!(fields["client_id"],"virgostars-android");
+                let kind=&fields["grant_type"];
+                let response=if kind=="revoke" {
+                    assert_eq!(fields["refresh_token"],"b".repeat(43));
+                    r#"{"status":"revoked"}"#.to_owned()
+                } else {
+                    let token=if kind=="authorization_code" {
+                        assert_eq!(fields["persistent"],"true");"a"
+                    } else {
+                        assert_eq!(kind,"refresh_token");assert_eq!(fields["refresh_token"],"a".repeat(43));"b"
+                    };
+                    let bearer=format!("{}.{}.{}","a".repeat(45),"b".repeat(45),"c".repeat(45));
+                    format!(r#"{{"token_type":"Bearer","access_token":"{bearer}","expires_in":300,"scope":"chart_sync:read","refresh_token":"{}"}}"#,token.repeat(43))
+                };
+                Ok(TokenResponse{status:200,content_type:"application/json".into(),body:response.into_bytes()})
+            }
+        }
+        impl SessionTransport for Server {
+            fn get_session(&self,_:&str,_:&str,_:Duration,_:usize)->Result<SessionResponse,()> {
+                Ok(SessionResponse{status:200,content_type:"application/json".into(),body:format!(
+                    r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read","profileRef":"{PROFILE}"}}"#).into_bytes()})
+            }
+        }
+        let now=Instant::now();let server=Server{calls:Cell::new(0)};
+        let mut attempt=AndroidLoginAttempt::new("https://example.test/consent","https://example.test/callback",now).unwrap();
+        let url=attempt.take_browser_url(now).unwrap();
+        let params:HashMap<_,_>=form_urlencoded::parse(url.split_once('#').unwrap().1.as_bytes()).into_owned().collect();
+        let callback=format!("https://example.test/callback?code={}&state={}","c".repeat(43),params["state"]);
+        let decision=attempt.accept(&callback,now).unwrap_or_else(|_| panic!("callback rejected"));
+        let fixture=Fixture::new();let keys=FakeKeyStore::empty();
+        let store=EncryptedRefreshStore::new(&fixture.0,&keys);store.provision_key().unwrap();
+        assert_eq!(connect_once(&store,&server,decision,||now).unwrap().profile_ref(),PROFILE);
+        assert_eq!(store.load().unwrap().unwrap().token(),"a".repeat(43));
+        let reopened=EncryptedRefreshStore::new(&fixture.0,&keys);
+        let refresh=NetworkRefresh{transport:&server,now:||now};
+        assert_eq!(refresh_once(&reopened,&refresh,||now).unwrap().profile_ref(),PROFILE);
+        assert_eq!(reopened.load().unwrap().unwrap().token(),"b".repeat(43));
+        disconnect(&reopened,&NetworkRevoke{transport:&server}).unwrap();
+        assert!(reopened.load().unwrap().is_none());assert_eq!(server.calls.get(),3);
     }
 }
