@@ -51,6 +51,14 @@ A separate opt-in native HTTPS transport exists for future account work, but is 
 
 An opt-in Android test configuration connects the native coordinator, a Keystore-wrapped cache key and a minimal account IPC. The default build does not register that command. It requests read-only scope and exposes bounded chart summaries, not tokens or callback URLs, to the WebView. The coordinator rechecks the grant after downloading and prevents a session replaced during the download from writing. Local sign-out is not server revocation, which can still race with the final check. This is not complete account isolation or offline authorization. Profile-derived filenames are pseudonymous; cached chart data remain encrypted on disk.
 
+The isolated refresh-rotation candidate uses a dedicated encrypted credential
+store with a caller-supplied key. It records an in-flight marker before a
+one-use refresh request and never automatically replays an ambiguous token; it
+only accepts a replacement for the same verified profile. It is not connected
+to Android Keystore, the account coordinator, a real endpoint or IPC. Platform
+key provisioning, process lifecycle, explicit revocation and synchronization
+of login/logout remain unresolved before it can protect a real session.
+
 The experimental snapshot cache also rejects a response whose sequence is older
 than the last cached sequence for that verified profile; invalid civil dates or
 clock times fail validation instead of being converted or guessed. Transient

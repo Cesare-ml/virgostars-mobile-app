@@ -25,3 +25,7 @@ mod android_chart_snapshot;
 mod android_snapshot_cache;
 #[path = "../../../src-tauri/src/android_login_coordinator.rs"]
 mod android_login_coordinator;
+#[path = "../../../src-tauri/src/android_refresh_cycle.rs"]
+mod android_refresh_cycle;
+#[path = "../../../src-tauri/src/android_refresh_store.rs"]
+mod android_refresh_store;

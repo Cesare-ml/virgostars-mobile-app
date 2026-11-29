@@ -120,6 +120,17 @@ after the application and release gates are ready.
   still occur after the last server check, and the coordinator runs on a native
   worker. Android backend authorization and verified domain association remain
   outstanding.
+- A separate Desktop-derived refresh-rotation candidate marks a one-use token
+  in flight before dispatch and refuses replay after an uncertain response. Its
+  encrypted single-profile store accepts a dedicated pre-provisioned native key,
+  rejects unreadable existing data, and stores no plaintext token. It rejects a
+  replacement whose verified session or profile does not match. Synthetic
+  host tests cover interrupted responses and reopening the file; Android ARM64
+  compiles. This is not a process-crash or physical-device test.
+  **It is not wired into login, IPC, Keystore provisioning or HTTPS.** The
+  backend currently does not issue Android refresh credentials. Concurrent
+  login/logout, server revocation, OS lifecycle and real-device behavior must
+  be integrated and tested before this can establish persistent sessions.
 - The opt-in `npm run android:app-link:prepare` command patches only a compatible
   local Tauri-generated Android project with the candidate callback
   `https://virgostars.it/android/oauth/callback`. The Activity takes matching
