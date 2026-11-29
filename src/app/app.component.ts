@@ -136,12 +136,15 @@ export class AppComponent implements OnInit, OnDestroy {
   private startupWriteQueue:Promise<boolean>=Promise.resolve(true);
   chartInputName='';
   private lastFailedAutosave:{signature:string; id:string}|null=null;
+  private pendingArchiveSave:{signature:string; id:string}|null=null;
+  private pendingElectiveSave:{signature:string; id:string}|null=null;
   readonly archivedOverlayId=signal('');
   readonly electiveOpen=signal(false);
   electiveName='';
   archiveMessage(kind:ArchiveResult['kind']):string {
     const it=this.locale()==='it';
     switch(kind) {
+      case 'outcome_unknown': return it ? 'Esito non confermato: il tema potrebbe essere stato salvato o eliminato. Ricarica l’archivio per verificare.' : 'Outcome unconfirmed: the chart may have been saved or deleted. Reload the archive to check.';
       case 'archive_locked': return it ? 'Impossibile aprire l’archivio su questo dispositivo.' : 'Unable to open the archive on this device.';
       case 'archive_corrupt': return it ? 'Archivio danneggiato; i dati non sono stati modificati.' : 'Archive damaged; the data was left unchanged.';
       case 'archive_newer': return it ? 'Archivio creato da una versione più recente.' : 'Archive was created by a newer version.';
@@ -164,16 +167,20 @@ export class AppComponent implements OnInit, OnDestroy {
     const result=this.chartResult(), place=this.chartPlace, utcIso=this.chartUtc();
     if(this.archiveBusy() || this.calculating() || this.overlayBusy() || result?.kind!=='ready' || !place) return;
     let id=this.activeArchiveId();
-    try { id ??= newChartId(); } catch { this.archiveState.set({kind:'unavailable'}); return; }
     const state=this.archiveState();
     const previousName=state?.kind==='ready' ? state.charts.find(chart=>chart.id===id)?.name : undefined;
     const name=Array.from(this.sessionName.trim()).slice(0,80).join('') || previousName || (this.locale()==='it' ? 'Tema senza nome' : 'Untitled chart');
+    const data={name,utcIso,timeZone:place.zone,latMicro:Math.round(Number(place.latitude)*1e6),
+      lngMicro:Math.round(Number(place.longitude)*1e6),placeName:place.label};
+    const signature=JSON.stringify(data);
+    try { id ??= this.pendingArchiveSave?.signature===signature ? this.pendingArchiveSave.id : newChartId(); }
+    catch { this.archiveState.set({kind:'unavailable'}); return; }
+    this.pendingArchiveSave={signature,id};
     this.archiveBusy.set(true); this.archiveNotice.set('');
     try {
-      const response=await archiveOperation({operation:'save',chart:{id,name,utcIso,timeZone:place.zone,
-        latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6),placeName:place.label}});
+      const response=await archiveOperation({operation:'save',chart:{id,...data}});
       this.archiveState.set(response);
-      if(response.kind==='ready') { this.archiveNotice.set('saved');
+      if(response.kind==='ready') { this.pendingArchiveSave=null;this.archiveNotice.set('saved');
         if(this.chartResult()===result && this.chartPlace===place && this.chartUtc()===utcIso) {
           this.activeArchiveId.set(id);this.sessionName=name;this.navigationBase.set({utcIso,place:{...place},result});
         }
@@ -194,13 +201,17 @@ export class AppComponent implements OnInit, OnDestroy {
   async saveElective():Promise<void> {
     const place=this.chartPlace, result=this.chartResult(), name=this.electiveName.trim();
     if(!name || this.archiveBusy() || this.calculating() || this.overlayBusy() || !place || result?.kind!=='ready') return;
-    let id:string;try {id=newChartId();} catch {this.archiveState.set({kind:'unavailable'});return;}
-    this.archiveBusy.set(true);
+    const data={name,utcIso:this.chartUtc(),timeZone:place.zone,latMicro:Math.round(Number(place.latitude)*1e6),
+      lngMicro:Math.round(Number(place.longitude)*1e6),placeName:place.label};
+    const signature=JSON.stringify(data);
+    let id:string;try {id=this.pendingElectiveSave?.signature===signature ? this.pendingElectiveSave.id : newChartId();}
+    catch {this.archiveState.set({kind:'unavailable'});return;}
+    this.pendingElectiveSave={signature,id};
+    this.archiveBusy.set(true);this.archiveNotice.set('');
     try {
-      const response=await archiveOperation({operation:'save',chart:{id,name,utcIso:this.chartUtc(),timeZone:place.zone,
-        latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6),placeName:place.label}});
+      const response=await archiveOperation({operation:'save',chart:{id,...data}});
       this.archiveState.set(response);
-      if(response.kind==='ready') {this.electiveOpen.set(false);this.archiveNotice.set('saved');}
+      if(response.kind==='ready') {this.pendingElectiveSave=null;this.electiveOpen.set(false);this.archiveNotice.set('saved');}
     } finally {this.archiveBusy.set(false);}
   }
   async openArchivedChart(chart:SavedChartV1):Promise<void> {
@@ -758,7 +769,8 @@ export class AppComponent implements OnInit, OnDestroy {
         let id:string|null=null;
         try {id=this.lastFailedAutosave?.signature===signature ? this.lastFailedAutosave.id : newChartId();} catch {this.archiveState.set({kind:'unavailable'});}
         if (id) {
-          this.archiveBusy.set(true);
+          this.lastFailedAutosave={signature,id};
+          this.archiveBusy.set(true);this.archiveNotice.set('');
           try {
             const response=await archiveOperation({operation:'save',chart:{id,...data}});
             this.archiveState.set(response);

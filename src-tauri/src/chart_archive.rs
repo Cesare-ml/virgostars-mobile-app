@@ -517,14 +517,16 @@ fn run(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, no
         ("save", Some(chart), None) if valid_record(chart) => {
             let mut session = open_session(paths, keys)?;
             save(&mut session.connection, chart, now_ms, limit)?;
+            let response = outcome(paths, &session.connection)?;
             persist(paths, keys, &session.connection)?;
-            outcome(paths, &session.connection)
+            Ok(response)
         }
         ("delete", None, Some(id)) if valid_id(id) => {
             let session = open_session(paths, keys)?;
             delete(&session.connection, id)?;
+            let response = outcome(paths, &session.connection)?;
             persist(paths, keys, &session.connection)?;
-            outcome(paths, &session.connection)
+            Ok(response)
         }
         ("remove_legacy", None, None) if paths.allow_legacy => {
             // Only once the sealed archive has been opened successfully (migration included).
