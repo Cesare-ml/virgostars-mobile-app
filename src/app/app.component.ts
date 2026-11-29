@@ -32,7 +32,8 @@ import {fixedStars} from './native/fixed-stars';
 import type {FixedStarsResult} from './native/fixed-stars-contract';
 import {fixedStarDisplay,starWithinMagnitude} from './astro/fixed-star-display';
 import {fixedStarChartContact,visibleDodecatemoriaLongitudes,visibleNatalLongitudes,type StarChartContact} from './astro/fixed-star-contacts';
-import {chartLots} from './astro/chart-lots';
+import {chartLots,type ArabicPartRow} from './astro/chart-lots';
+import {applyArabicWheel,type ArabicWheelSelection} from './astro/arabic-wheel';
 import {synodEvents} from './native/synod-events';
 import type {SynodRecord,SynodResult} from './native/synod-events-contract';
 import {orderSynods,synodInstants} from './astro/synod-selection';
@@ -511,16 +512,40 @@ export class AppComponent implements OnInit, OnDestroy {
     } finally {this.previousNewMoonBusy.set(false);}
   }
   readonly arabicPartsGroup=signal('essentials');
+  readonly arabicWheelRequest=signal<{chart:ChartCalculationResult;group:string;name:string;formula:string}|null>(null);
+  private readonly clearArabicWheelOnChartChange=effect(()=>{
+    const request=this.arabicWheelRequest(),chart=this.chartResult();
+    if(request && request.chart!==chart) this.arabicWheelRequest.set(null);
+  });
+  selectArabicWheel(part:ArabicPartRow):void {
+    const chart=this.chartResult();
+    if(chart?.kind!=='ready' || this.chartDataOutdated() || this.mode()==='synastry' || this.mode()==='latitude' || !this.arabicPartsRows().includes(part)) return;
+    this.arabicWheelRequest.set({chart,group:this.arabicPartsGroup(),name:part.name,formula:part.formula ?? ''});
+    this.chartPanel.set('chart');
+  }
   readonly arabicHouseGroups=Array.from({length:12},(_,index)=>index+1);
   setArabicPartsGroup(value:string):void {
     if(value==='essentials' || /^(?:[1-9]|1[0-2])$/.test(value)) this.arabicPartsGroup.set(value);
   }
-  readonly chartLotsResult=computed(()=>{
+  private readonly chartLotsData=computed(()=>{
     const result=this.chartResult();
-    if(!this.showChartLots() || this.chartDataOutdated() || result?.kind!=='ready') return null;
+    if((!this.showChartLots() && !this.arabicWheelRequest()) || this.chartDataOutdated() || result?.kind!=='ready') return null;
     const moon=this.previousNewMoonResult();
     return chartLots(buildTemaRenderData(result.chart,this.chartUtc()),this.selectedHouse(),true,
       moon?.kind==='ready' ? moon.longitudeDeg : undefined);
+  });
+  readonly chartLotsResult=computed(()=>this.showChartLots()?this.chartLotsData():null);
+  readonly arabicWheelSelection=computed<ArabicWheelSelection|null>(()=>{
+    const request=this.arabicWheelRequest(),result=this.chartResult(),houseId=this.selectedHouse();
+    if(!request || request.chart!==result || result?.kind!=='ready' || !houseId || this.chartDataOutdated() || (this.mode()!=='natal' && this.mode()!=='transits')) return null;
+    const lots=this.chartLotsData(),parts=lots?.parts;
+    if(!lots || !parts) return null;
+    const rows=request.group==='essentials'?parts.essentials:parts.houses[Number(request.group)-1] ?? [];
+    const part=rows.find(row=>row.name===request.name && (row.formula ?? '')===request.formula);
+    const data=buildTemaRenderData(result.chart,this.chartUtc()),house=data?.houses[houseId];
+    if(!part || !data || !house) return null;
+    const selection={part,kleroi:lots.kleroi};
+    return applyArabicWheel({planets:{...data.planets},partiArabe:{}},{mostraPartiArabe:false,partiArabe:{}},house,selection) ? selection : null;
   });
   readonly arabicPartsRows=computed(()=>{
     const parts=this.chartLotsResult()?.parts,group=this.arabicPartsGroup();

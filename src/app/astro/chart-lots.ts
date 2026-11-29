@@ -1,11 +1,12 @@
 import {locateLongitudeInHouses,zodiacSignIndex} from 'astrological-functions';
 import {calculateVirgoStarsKleroi} from 'astrological-functions/virgostars-kleroi';
-import {calculateRegoloArabicPartPositions} from 'astrological-functions/regolo-arabic-parts';
+import {calculateRegoloArabicPartPositions,type RegoloPartPosition} from 'astrological-functions/regolo-arabic-parts';
 import type {TemaRenderData} from './tema-render-data';
 
 export type LotRow=Readonly<{name:string;longitude:number;signIndex:number;degreeInSign:number;house:number|null;formula?:string}>;
+export type ArabicPartRow=LotRow & Readonly<{rendererFormula:RegoloPartPosition}>;
 export type ChartLots=Readonly<{sect:'DAY'|'NIGHT'; kleroi:readonly LotRow[];
-  parts:Readonly<{essentials:readonly LotRow[];houses:readonly (readonly LotRow[])[]}>|null}>;
+  parts:Readonly<{essentials:readonly ArabicPartRow[];houses:readonly (readonly ArabicPartRow[])[]}>|null}>;
 
 /** Studio's explicitly named tropical compatibility profile; no astronomy or time is inferred. */
 export function chartLots(data:TemaRenderData|null,houseId:string|null,birthTimeKnown:boolean,previousNewMoonDeg?:number):ChartLots|null {
@@ -28,7 +29,7 @@ export function chartLots(data:TemaRenderData|null,houseId:string|null,birthTime
     try {
       const calculated=calculateRegoloArabicPartPositions({ascendantDeg:house.ascendant,mcDeg:house.mc,
         cuspsDeg:house.house,planets:{...planets,...result.lots},sect:result.sect,previousNewMoonDeg});
-      const map=(item:typeof calculated.essenziali[number])=>row(item.nome,item.longitude,item.descrizione);
+      const map=(item:typeof calculated.essenziali[number]):ArabicPartRow=>({...row(item.nome,item.longitude,item.descrizione),rendererFormula:item});
       parts={essentials:calculated.essenziali.map(map),houses:calculated.abumashar.map(group=>group.map(map))};
     } catch { /* Kleroi remain usable if a required planetary input is unavailable. */ }
     return {sect:result.sect,kleroi,parts};

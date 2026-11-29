@@ -10,6 +10,7 @@ import type {UiTheme} from '../ui-preferences';
 import type {FixedStarMarker} from 'grafici-astrologici';
 import {applyWheelKleroi} from './kleroi-wheel';
 import type {LotRow} from './chart-lots';
+import {applyArabicWheel,type ArabicWheelSelection} from './arabic-wheel';
 
 export type ChartMode = 'natal' | 'latitude' | 'transits' | 'synastry';
 export type OverlayChart = Readonly<{chart: ChartSnapshotV1; utcIso: string; provider:ChartProviderV1}>;
@@ -60,6 +61,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input() dodecatemoria = false;
   @Input() dodecatemoriaPoint = 'tutti';
   @Input() kleroi:readonly LotRow[] = [];
+  @Input() arabicPart:ArabicWheelSelection|null = null;
   @Output() readonly houseChange = new EventEmitter<HouseSystemId>();
   @Output() readonly planetChange = new EventEmitter<string | null>();
   @ViewChild('surface', {static:true}) surface!: ElementRef<HTMLCanvasElement>;
@@ -107,7 +109,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
       const houseChanged=!!active && active.id!==this.selectedHouse() && !!(changes['activeHouse'] || changes['chart']);
       if(houseChanged) this.selectedHouse.set(active!.id);
       if (!this.chart.houses.some(h => h.id === this.selectedHouse())) this.selectedHouse.set(this.chart.houses.find(h=>h.id==='placido')?.id ?? this.chart.houses[0]?.id ?? '');
-      if(houseChanged || changes['chart'] || changes['utcIso'] || changes['settings'] || changes['mode'] || changes['overlay'] || changes['theme'] || changes['fixedStars'] || changes['dodecatemoria'] || changes['dodecatemoriaPoint'] || changes['kleroi']) void this.render();
+      if(houseChanged || changes['chart'] || changes['utcIso'] || changes['settings'] || changes['mode'] || changes['overlay'] || changes['theme'] || changes['fixedStars'] || changes['dodecatemoria'] || changes['dodecatemoriaPoint'] || changes['kleroi'] || changes['arabicPart']) void this.render();
     }
   }
   private syncPlanetFocus(): void {
@@ -169,6 +171,8 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     }
     applyChartSettings(options, data.planets, this.settings, {aspects: ASPECT_DEFINITIONS, axes: AXIS_IDS, points: POINT_IDS});
     const chart = Object.assign(new TemaRender(), data);
+    if((mode==='natal' || mode==='transits') && this.arabicPart)
+      applyArabicWheel(chart,options,data.houses[this.selectedHouse()],this.arabicPart);
     if(mode==='natal') applyWheelKleroi(chart,options,this.kleroi);
     if(mode==='natal' && this.fixedStars.length) chart.fixedStars=this.fixedStars;
     const none = null as unknown as TemaRender;
