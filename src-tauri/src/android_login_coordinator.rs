@@ -4,6 +4,9 @@
 use crate::android_chart_snapshot::{self, ChartSummary, SnapshotError, SnapshotTransport};
 use crate::android_connected_session::{self, SessionError, SessionTransport, VerifiedSession};
 use crate::android_login_attempt::{AndroidLoginAttempt, LoginDecision};
+use crate::android_refresh_cycle::{
+    self, CredentialStore, RefreshError, RefreshTransport, RevokeTransport,
+};
 use crate::android_snapshot_cache::{CacheError, SnapshotCache};
 use crate::android_token_exchange::{self, TokenScope, TokenTransport};
 use crate::archive_keys::KeyStore;
@@ -37,6 +40,7 @@ enum State {
     Idle,
     Pending(AndroidLoginAttempt),
     Connected(Arc<VerifiedSession>),
+    DisconnectPending,
 }
 
 /// One native owner per app process. Account changes are serialized against
@@ -46,6 +50,7 @@ pub(crate) struct LoginCoordinator {
     state: Mutex<State>,
     consent: String,
     redirect: String,
+    persistent: bool,
 }
 impl LoginCoordinator {
     pub(crate) fn new(consent: &str, redirect: &str) -> Self {
@@ -53,6 +58,16 @@ impl LoginCoordinator {
             state: Mutex::new(State::Idle),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
+            persistent: false,
+        }
+    }
+    /// Isolated native candidate; all lifecycle calls must use the same store.
+    pub(crate) fn new_persistent(consent: &str, redirect: &str) -> Self {
+        Self {
+            state: Mutex::new(State::Idle),
+            consent: consent.to_owned(),
+            redirect: redirect.to_owned(),
+            persistent: true,
         }
     }
     pub(crate) fn status(&self, now: Instant) -> Result<LoginStatus, CoordinatorError> {
@@ -69,6 +84,7 @@ impl LoginCoordinator {
             State::Idle => LoginStatus::Idle,
             State::Pending(_) => LoginStatus::Pending,
             State::Connected(_) => LoginStatus::Connected,
+            State::DisconnectPending => LoginStatus::Idle,
         })
     }
     pub(crate) fn begin<B: SystemBrowser>(
@@ -76,10 +92,21 @@ impl LoginCoordinator {
         browser: &B,
         now: Instant,
     ) -> Result<(), CoordinatorError> {
+        if self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
         let mut state = self
             .state
             .lock()
             .map_err(|_| CoordinatorError::Unavailable)?;
+        self.begin_locked(&mut state, browser, now)
+    }
+    fn begin_locked<B: SystemBrowser>(
+        &self,
+        state: &mut State,
+        browser: &B,
+        now: Instant,
+    ) -> Result<(), CoordinatorError> {
         if !matches!(*state, State::Idle) {
             return Err(CoordinatorError::Busy);
         }
@@ -94,6 +121,28 @@ impl LoginCoordinator {
         *state = State::Pending(attempt);
         Ok(())
     }
+    pub(crate) fn begin_persistent<B: SystemBrowser, S: CredentialStore>(
+        &self,
+        browser: &B,
+        store: &S,
+        now: Instant,
+    ) -> Result<(), CoordinatorError> {
+        if !self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| CoordinatorError::Unavailable)?;
+        if !matches!(*state, State::Idle) {
+            return Err(CoordinatorError::Busy);
+        }
+        if store.load().map_err(|_| CoordinatorError::Cache)?.is_some() {
+            return Err(CoordinatorError::Busy);
+        }
+        store.can_store().map_err(|_| CoordinatorError::Cache)?;
+        self.begin_locked(&mut state, browser, now)
+    }
     /// Only native Android code may supply the verified App Link callback.
     /// A malformed or unrelated callback leaves the pending attempt available.
     pub(crate) fn accept<T: TokenTransport + SessionTransport>(
@@ -102,6 +151,9 @@ impl LoginCoordinator {
         transport: &T,
         now: impl Fn() -> Instant,
     ) -> Result<(), CoordinatorError> {
+        if self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
         let mut state = self
             .state
             .lock()
@@ -126,17 +178,94 @@ impl LoginCoordinator {
         if grant.scope() != TokenScope::Read {
             return Err(CoordinatorError::Authorization);
         }
-        let verified = android_connected_session::verify(transport, grant, &now)
-            .map_err(|error| match error {
+        let verified = android_connected_session::verify(transport, grant, &now).map_err(
+            |error| match error {
                 SessionError::Network => CoordinatorError::Network,
                 _ => CoordinatorError::Authorization,
-            })?;
+            },
+        )?;
         *state = State::Connected(Arc::new(verified));
+        Ok(())
+    }
+    pub(crate) fn accept_persistent<S: CredentialStore, T: TokenTransport + SessionTransport>(
+        &self,
+        callback: &str,
+        store: &S,
+        transport: &T,
+        now: impl Fn() -> Instant,
+    ) -> Result<(), CoordinatorError> {
+        if !self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| CoordinatorError::Unavailable)?;
+        let State::Pending(attempt) = &mut *state else {
+            return Err(CoordinatorError::InvalidCallback);
+        };
+        if attempt.is_expired(now()) {
+            *state = State::Idle;
+            return Err(CoordinatorError::Authorization);
+        }
+        let decision = attempt
+            .accept(callback, now())
+            .map_err(|_| CoordinatorError::InvalidCallback)?;
+        *state = State::Idle;
+        if matches!(decision, LoginDecision::Denied) {
+            return Err(CoordinatorError::Denied);
+        }
+        let session = android_refresh_cycle::connect_once(store, transport, decision, &now)
+            .map_err(map_refresh)?;
+        *state = State::Connected(Arc::new(session));
+        Ok(())
+    }
+    pub(crate) fn resume_persistent<S: CredentialStore, T: RefreshTransport>(
+        &self,
+        store: &S,
+        transport: &T,
+        now: impl Fn() -> Instant,
+    ) -> Result<(), CoordinatorError> {
+        if !self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| CoordinatorError::Unavailable)?;
+        if !matches!(*state, State::Idle) {
+            return Err(CoordinatorError::Busy);
+        }
+        let session =
+            android_refresh_cycle::refresh_once(store, transport, now).map_err(map_refresh)?;
+        *state = State::Connected(Arc::new(session));
+        Ok(())
+    }
+    /// Clear the live session before the idempotent server revocation. The
+    /// stored revocation marker blocks refresh until a retry succeeds.
+    pub(crate) fn disconnect_persistent<S: CredentialStore, T: RevokeTransport>(
+        &self,
+        store: &S,
+        transport: &T,
+    ) -> Result<(), CoordinatorError> {
+        if !self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| CoordinatorError::Unavailable)?;
+        *state = State::DisconnectPending;
+        android_refresh_cycle::disconnect(store, transport).map_err(map_refresh)?;
+        *state = State::Idle;
         Ok(())
     }
     /// Drops local credentials and cancels the attempt. This is not server-side
     /// revocation and cached data are not made available offline by this method.
     pub(crate) fn clear_local_session(&self) -> Result<(), CoordinatorError> {
+        if self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
         let mut state = self
             .state
             .lock()
@@ -216,6 +345,13 @@ impl LoginCoordinator {
             }
         }
         result
+    }
+}
+fn map_refresh(error: RefreshError) -> CoordinatorError {
+    match error {
+        RefreshError::NoCredential | RefreshError::Invalid => CoordinatorError::Authorization,
+        RefreshError::Offline | RefreshError::Uncertain => CoordinatorError::Network,
+        RefreshError::Storage => CoordinatorError::Cache,
     }
 }
 fn map_cache(error: CacheError) -> CoordinatorError {
@@ -308,8 +444,13 @@ mod tests {
             } else {
                 "chart_sync:read"
             };
+            let refresh = if fields.get("persistent").map(String::as_str) == Some("true") {
+                format!(r#", "refresh_token":"{}""#, "r".repeat(43))
+            } else {
+                String::new()
+            };
             Ok(TokenResponse{status:200,content_type:"application/json".into(),body:format!(
-                r#"{{"access_token":"{bearer}","token_type":"Bearer","expires_in":300,"scope":"{scope}"}}"#).into_bytes()})
+                r#"{{"access_token":"{bearer}","token_type":"Bearer","expires_in":300,"scope":"{scope}"{refresh}}}"#).into_bytes()})
         }
     }
     impl SessionTransport for Transport {
@@ -330,7 +471,11 @@ mod tests {
                 });
             }
             if n > 1 && self.recheck_status.get() != 200 {
-                return Ok(SessionResponse { status: self.recheck_status.get(), content_type: String::new(), body: vec![] });
+                return Ok(SessionResponse {
+                    status: self.recheck_status.get(),
+                    content_type: String::new(),
+                    body: vec![],
+                });
             }
             let profile = if n > 1 && self.profile_changed {
                 "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -412,6 +557,276 @@ mod tests {
         (browser, transport, callback)
     }
 
+    #[test]
+    fn persistent_coordinator_serializes_login_resume_and_revocation() {
+        use crate::android_refresh_cycle::{
+            Credential, CredentialStore, RefreshTransport, RevokeTransport, TransportFailure,
+        };
+        use crate::android_refresh_store::EncryptedRefreshStore;
+        use crate::android_token_exchange::{TokenScope, UnverifiedGrant};
+        struct Remote {
+            now: Instant,
+            fail: Cell<bool>,
+            revoked: Cell<usize>,
+        }
+        impl RefreshTransport for Remote {
+            fn refresh_and_verify(
+                &self,
+                token: &str,
+            ) -> Result<(VerifiedSession, Credential), TransportFailure> {
+                assert_eq!(token, "r".repeat(43));
+                struct Session;
+                impl SessionTransport for Session {
+                    fn get_session(
+                        &self,
+                        _: &str,
+                        _: &str,
+                        _: Duration,
+                        _: usize,
+                    ) -> Result<SessionResponse, ()> {
+                        Ok(SessionResponse{status:200,content_type:"application/json".into(),body:format!(
+                            r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read","profileRef":"{PROFILE}"}}"#).into_bytes()})
+                    }
+                }
+                let grant = UnverifiedGrant::synthetic(
+                    TokenScope::Read,
+                    self.now + Duration::from_secs(300),
+                );
+                let session = android_connected_session::verify(&Session, grant, || self.now)
+                    .map_err(|_| TransportFailure::Invalid)?;
+                Ok((session, Credential::ready(PROFILE, "s".repeat(43)).unwrap()))
+            }
+        }
+        impl RevokeTransport for Remote {
+            fn revoke(&self, token: &str) -> Result<(), ()> {
+                assert_eq!(token, "s".repeat(43));
+                self.revoked.set(self.revoked.get() + 1);
+                if self.fail.get() {
+                    Err(())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+        let now = Instant::now();
+        let fixture = Fixture::new();
+        let key = FakeKeyStore::empty();
+        let store = EncryptedRefreshStore::new(&fixture.0, &key);
+        store.provision_key().unwrap();
+        let coordinator = LoginCoordinator::new_persistent(CONSENT, REDIRECT);
+        let browser = Browser::new();
+        coordinator.begin_persistent(&browser, &store, now).unwrap();
+        let fields = browser.fields();
+        let callback = format!(
+            "{REDIRECT}?code={}&state={}",
+            "c".repeat(43),
+            fields["state"]
+        );
+        let server = Transport {
+            challenge: fields["code_challenge"].clone(),
+            profile: PROFILE,
+            snapshot_sequence: Cell::new(1),
+            snapshot_status: Cell::new(200),
+            recheck_status: Cell::new(200),
+            write_scope: false,
+            session_calls: Cell::new(0),
+            reject_recheck: false,
+            profile_changed: false,
+        };
+        coordinator
+            .accept_persistent(&callback, &store, &server, || now)
+            .unwrap();
+        assert_eq!(coordinator.status(now).unwrap(), LoginStatus::Connected);
+        assert_eq!(
+            coordinator.clear_local_session(),
+            Err(CoordinatorError::Unavailable)
+        );
+        assert_eq!(store.load().unwrap().unwrap().token(), "r".repeat(43));
+        drop(coordinator);
+        let coordinator = LoginCoordinator::new_persistent(CONSENT, REDIRECT);
+        let remote = Remote {
+            now,
+            fail: Cell::new(true),
+            revoked: Cell::new(0),
+        };
+        coordinator
+            .resume_persistent(&store, &remote, || now)
+            .unwrap();
+        assert_eq!(store.load().unwrap().unwrap().token(), "s".repeat(43));
+        assert_eq!(
+            coordinator.disconnect_persistent(&store, &remote),
+            Err(CoordinatorError::Network)
+        );
+        assert_eq!(coordinator.status(now).unwrap(), LoginStatus::Idle);
+        assert!(store.load().unwrap().unwrap().revoke_pending());
+        assert_eq!(
+            coordinator.begin_persistent(&Browser::new(), &store, now),
+            Err(CoordinatorError::Busy)
+        );
+        assert_eq!(
+            coordinator.resume_persistent(&store, &remote, || now),
+            Err(CoordinatorError::Busy)
+        );
+        remote.fail.set(false);
+        coordinator.disconnect_persistent(&store, &remote).unwrap();
+        assert!(store.load().unwrap().is_none());
+        assert_eq!(remote.revoked.get(), 2);
+    }
+    #[test]
+    fn disconnect_waits_for_inflight_resume_and_cannot_restore_the_session() {
+        use crate::android_refresh_cycle::{
+            Credential, CredentialStore, RefreshTransport, RevokeTransport, TransportFailure,
+        };
+        use crate::android_token_exchange::{TokenScope, UnverifiedGrant};
+        use std::sync::mpsc;
+        use std::thread;
+        struct Store(Mutex<Option<Zeroizing<Vec<u8>>>>);
+        impl CredentialStore for Store {
+            fn load(&self) -> Result<Option<Credential>, ()> {
+                self.0
+                    .lock()
+                    .map_err(|_| ())?
+                    .as_ref()
+                    .map(|v| Credential::decode(v))
+                    .transpose()
+            }
+            fn store(&self, value: &Credential) -> Result<(), ()> {
+                *self.0.lock().map_err(|_| ())? = Some(value.encode());
+                Ok(())
+            }
+            fn delete(&self) -> Result<(), ()> {
+                *self.0.lock().map_err(|_| ())? = None;
+                Ok(())
+            }
+        }
+        struct Remote {
+            started: mpsc::Sender<()>,
+            release: Mutex<mpsc::Receiver<()>>,
+            now: Instant,
+        }
+        impl RefreshTransport for Remote {
+            fn refresh_and_verify(
+                &self,
+                _: &str,
+            ) -> Result<(VerifiedSession, Credential), TransportFailure> {
+                self.started.send(()).unwrap();
+                self.release.lock().unwrap().recv().unwrap();
+                struct Session;
+                impl SessionTransport for Session {
+                    fn get_session(
+                        &self,
+                        _: &str,
+                        _: &str,
+                        _: Duration,
+                        _: usize,
+                    ) -> Result<SessionResponse, ()> {
+                        Ok(SessionResponse{status:200,content_type:"application/json".into(),body:format!(
+                            r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read","profileRef":"{PROFILE}"}}"#).into_bytes()})
+                    }
+                }
+                let grant = UnverifiedGrant::synthetic(
+                    TokenScope::Read,
+                    self.now + Duration::from_secs(300),
+                );
+                let session = android_connected_session::verify(&Session, grant, || self.now)
+                    .map_err(|_| TransportFailure::Invalid)?;
+                Ok((session, Credential::ready(PROFILE, "s".repeat(43)).unwrap()))
+            }
+        }
+        impl RevokeTransport for Remote {
+            fn revoke(&self, token: &str) -> Result<(), ()> {
+                assert_eq!(token, "s".repeat(43));
+                Ok(())
+            }
+        }
+        let now = Instant::now();
+        let store = Arc::new(Store(Mutex::new(Some(
+            Credential::ready(PROFILE, "r".repeat(43)).unwrap().encode(),
+        ))));
+        let coordinator = Arc::new(LoginCoordinator::new_persistent(CONSENT, REDIRECT));
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let remote = Arc::new(Remote {
+            started: started_tx,
+            release: Mutex::new(release_rx),
+            now,
+        });
+        let (c, s, r) = (coordinator.clone(), store.clone(), remote.clone());
+        let resume = thread::spawn(move || c.resume_persistent(&*s, &*r, || now));
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (c, s, r) = (coordinator.clone(), store.clone(), remote.clone());
+        let (logout_started_tx, logout_started_rx) = mpsc::channel();
+        let (logout_done_tx, logout_done_rx) = mpsc::channel();
+        let logout = thread::spawn(move || {
+            logout_started_tx.send(()).unwrap();
+            let result = c.disconnect_persistent(&*s, &*r);
+            logout_done_tx.send(()).unwrap();
+            result
+        });
+        logout_started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(logout_done_rx.recv_timeout(Duration::from_millis(100)),Err(mpsc::RecvTimeoutError::Timeout)));
+        release_tx.send(()).unwrap();
+        resume.join().unwrap().unwrap();
+        logout.join().unwrap().unwrap();
+        assert_eq!(coordinator.status(now).unwrap(), LoginStatus::Idle);
+        assert!(store.load().unwrap().is_none());
+    }
+    #[test]
+    fn failed_logout_marker_blocks_restart_in_the_current_process() {
+        use crate::android_refresh_cycle::{Credential, CredentialStore, RevokeTransport};
+        struct Store {
+            value: RefCell<Option<Zeroizing<Vec<u8>>>>,
+            fail: Cell<bool>,
+        }
+        impl CredentialStore for Store {
+            fn load(&self) -> Result<Option<Credential>, ()> {
+                self.value
+                    .borrow()
+                    .as_ref()
+                    .map(|v| Credential::decode(v))
+                    .transpose()
+            }
+            fn store(&self, value: &Credential) -> Result<(), ()> {
+                if self.fail.get() {
+                    return Err(());
+                }
+                *self.value.borrow_mut() = Some(value.encode());
+                Ok(())
+            }
+            fn delete(&self) -> Result<(), ()> {
+                *self.value.borrow_mut() = None;
+                Ok(())
+            }
+        }
+        struct Revoke(Cell<usize>);
+        impl RevokeTransport for Revoke {
+            fn revoke(&self, _: &str) -> Result<(), ()> {
+                self.0.set(self.0.get() + 1);
+                Ok(())
+            }
+        }
+        let store = Store {
+            value: RefCell::new(Some(
+                Credential::ready(PROFILE, "r".repeat(43)).unwrap().encode(),
+            )),
+            fail: Cell::new(true),
+        };
+        let coordinator = LoginCoordinator::new_persistent(CONSENT, REDIRECT);
+        let remote = Revoke(Cell::new(0));
+        assert_eq!(
+            coordinator.disconnect_persistent(&store, &remote),
+            Err(CoordinatorError::Cache)
+        );
+        assert_eq!(
+            coordinator.begin_persistent(&Browser::new(), &store, Instant::now()),
+            Err(CoordinatorError::Busy)
+        );
+        assert_eq!(remote.0.get(), 0);
+        store.fail.set(false);
+        coordinator.disconnect_persistent(&store, &remote).unwrap();
+        assert!(store.load().unwrap().is_none());
+        assert_eq!(remote.0.get(), 1);
+    }
     #[test]
     fn read_only_login_rejects_a_broader_grant() {
         let now = Instant::now();
@@ -610,13 +1025,28 @@ mod tests {
         let fixture = Fixture::new();
         let cache = SnapshotCache::in_native_directory(&fixture.0);
         let keys = keys();
-        coordinator.synchronize(&transport, &cache, &keys, || now).unwrap();
+        coordinator
+            .synchronize(&transport, &cache, &keys, || now)
+            .unwrap();
         transport.snapshot_sequence.set(41);
-        assert!(matches!(coordinator.synchronize(&transport, &cache, &keys, || now), Err(CoordinatorError::Cache)));
+        assert!(matches!(
+            coordinator.synchronize(&transport, &cache, &keys, || now),
+            Err(CoordinatorError::Cache)
+        ));
         assert_eq!(coordinator.status(now), Ok(LoginStatus::Connected));
         let state = coordinator.state.lock().unwrap();
-        let State::Connected(session) = &*state else { panic!("no synthetic session"); };
-        assert_eq!(cache.prepare(session, &keys, now).unwrap().1.unwrap().change_seq(), 42);
+        let State::Connected(session) = &*state else {
+            panic!("no synthetic session");
+        };
+        assert_eq!(
+            cache
+                .prepare(session, &keys, now)
+                .unwrap()
+                .1
+                .unwrap()
+                .change_seq(),
+            42
+        );
     }
     #[test]
     fn transient_server_errors_preserve_session_and_cached_snapshot() {
@@ -629,15 +1059,33 @@ mod tests {
                 let fixture = Fixture::new();
                 let cache = SnapshotCache::in_native_directory(&fixture.0);
                 let keys = keys();
-                coordinator.synchronize(&transport, &cache, &keys, || now).unwrap();
-                if fail_recheck { transport.recheck_status.set(status); }
-                else { transport.snapshot_status.set(status); }
+                coordinator
+                    .synchronize(&transport, &cache, &keys, || now)
+                    .unwrap();
+                if fail_recheck {
+                    transport.recheck_status.set(status);
+                } else {
+                    transport.snapshot_status.set(status);
+                }
                 transport.snapshot_sequence.set(43);
-                assert!(matches!(coordinator.synchronize(&transport, &cache, &keys, || now), Err(CoordinatorError::Network)));
+                assert!(matches!(
+                    coordinator.synchronize(&transport, &cache, &keys, || now),
+                    Err(CoordinatorError::Network)
+                ));
                 assert_eq!(coordinator.status(now), Ok(LoginStatus::Connected));
                 let state = coordinator.state.lock().unwrap();
-                let State::Connected(session) = &*state else { panic!("no synthetic session"); };
-                assert_eq!(cache.prepare(session, &keys, now).unwrap().1.unwrap().change_seq(), 42);
+                let State::Connected(session) = &*state else {
+                    panic!("no synthetic session");
+                };
+                assert_eq!(
+                    cache
+                        .prepare(session, &keys, now)
+                        .unwrap()
+                        .1
+                        .unwrap()
+                        .change_seq(),
+                    42
+                );
             }
         }
     }

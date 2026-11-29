@@ -145,10 +145,14 @@ after the application and release gates are ready.
   writes. Disconnect records a revocation-pending state before contacting the
   idempotent endpoint; a lost reply blocks refresh and permits revocation retry.
   Host tests cover initial login, encrypted store reopening, rotation and
-  disconnect with a synthetic server. These functions are not yet connected to
-  the account coordinator, Android Keystore, IPC or an actual staging service.
-  Login/logout concurrency, orphaned server grants after a failed first exchange,
-  operating-system lifecycle and physical-device behavior remain open.
+  disconnect with a synthetic server. A separate persistent coordinator now
+  serializes initial login, restart refresh and logout, prevents a new login
+  while a credential exists, and blocks resume while disconnection is pending.
+  Synthetic threaded tests exercise logout during an in-flight resume; it
+  waits for rotation, revokes the replacement, and leaves no connected session.
+  This mode is not connected to Android Keystore, IPC or an actual staging
+  service. Orphaned server grants after a failed first exchange, operating-system
+  lifecycle and physical-device behavior remain open.
 - The opt-in `npm run android:app-link:prepare` command patches only a compatible
   local Tauri-generated Android project with the candidate callback
   `https://virgostars.it/android/oauth/callback`. The Activity takes matching
