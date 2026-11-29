@@ -151,8 +151,13 @@ after the application and release gates are ready.
   Synthetic threaded tests exercise logout during an in-flight resume; it
   waits for rotation, revokes the replacement, and leaves no connected session.
   This mode is not connected to Android Keystore, IPC or an actual staging
-  service. Orphaned server grants after a failed first exchange, operating-system
-  lifecycle and physical-device behavior remain open.
+  service. On a successful token response, the first exchange now stores an
+  encrypted revocation-pending credential before session verification. If
+  verification or the subsequent write fails, a later disconnect can revoke
+  it; if the provisional write itself fails, the client attempts immediate
+  revocation. Lost token responses, process interruption before that write,
+  and failed or uncertain immediate revocation can still leave orphaned server
+  grants. Operating-system lifecycle and physical-device behavior remain open.
 - The opt-in `npm run android:app-link:prepare` command patches only a compatible
   local Tauri-generated Android project with the candidate callback
   `https://virgostars.it/android/oauth/callback`. The Activity takes matching

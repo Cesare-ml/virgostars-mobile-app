@@ -248,6 +248,11 @@ mod tests {
             let fields: HashMap<_, _> = form_urlencoded::parse(body.as_bytes())
                 .into_owned()
                 .collect();
+            if fields.get("grant_type").map(String::as_str)==Some("revoke") {
+                assert_eq!(fields.len(),3);assert_eq!(fields["client_id"],"virgostars-android");
+                assert_eq!(fields["refresh_token"],"r".repeat(43));
+                return Ok(TokenResponse{status:200,content_type:"application/json".into(),body:br#"{"status":"revoked"}"#.to_vec()});
+            }
             assert_eq!(fields.len(), if fields.contains_key("persistent") { 6 } else { 5 });
             if let Some(persistent) = fields.get("persistent") { assert_eq!(persistent, "true"); }
             assert_eq!(fields["grant_type"], "authorization_code");
@@ -334,13 +339,16 @@ mod tests {
     }
     #[test]
     fn first_persistent_login_saves_only_a_verified_profile_and_never_overwrites() {
-        use crate::android_refresh_cycle::{connect_once,Credential,CredentialStore,RefreshError};
+        use crate::android_refresh_cycle::{connect_once,disconnect,Credential,CredentialStore,RefreshError,RevokeTransport};
         use std::cell::RefCell;
         struct Store(RefCell<Option<Zeroizing<Vec<u8>>>>);
         impl CredentialStore for Store {
             fn load(&self)->Result<Option<Credential>,()> { self.0.borrow().as_ref().map(|v|Credential::decode(v)).transpose() }
             fn store(&self,value:&Credential)->Result<(),()> { *self.0.borrow_mut()=Some(value.encode()); Ok(()) }
+            fn delete(&self)->Result<(),()> { *self.0.borrow_mut()=None; Ok(()) }
         }
+        struct Revoke;
+        impl RevokeTransport for Revoke {fn revoke(&self,token:&str)->Result<(),()> {assert_eq!(token,"r".repeat(43));Ok(())}}
         let now=Instant::now();
         let mut client=fake("chart_sync:read");
         let base=String::from_utf8(body("chart_sync:read")).unwrap();
@@ -348,6 +356,9 @@ mod tests {
         let store=Store(RefCell::new(None));
         client.session_status=401;
         assert!(matches!(connect_once(&store,&client,approved(),||now),Err(RefreshError::Uncertain)));
+        let pending=store.load().unwrap().unwrap();
+        assert!(pending.revoke_pending());assert_eq!(pending.token(),"r".repeat(43));
+        disconnect(&store,&Revoke).unwrap();
         assert!(store.load().unwrap().is_none());
         client.session_status=200;
         let verified=connect_once(&store,&client,approved(),||now).unwrap();
@@ -356,6 +367,40 @@ mod tests {
         let calls=client.calls.get();
         assert!(matches!(connect_once(&store,&client,approved(),||now),Err(RefreshError::Storage)));
         assert_eq!(client.calls.get(),calls);
+    }
+    #[test]
+    fn first_login_attempts_revocation_if_its_provisional_write_fails() {
+        use crate::android_refresh_cycle::{connect_once,Credential,CredentialStore,RefreshError};
+        struct Unwritable;
+        impl CredentialStore for Unwritable {
+            fn load(&self)->Result<Option<Credential>,()> {Ok(None)}
+            fn store(&self,_:&Credential)->Result<(),()> {Err(())}
+        }
+        let mut client=fake("chart_sync:read");let base=String::from_utf8(body("chart_sync:read")).unwrap();
+        client.response=base.replacen('}',&format!(",\"refresh_token\":\"{}\"}}","r".repeat(43)),1).into_bytes();
+        let now=Instant::now();
+        assert!(matches!(connect_once(&Unwritable,&client,approved(),||now),Err(RefreshError::Storage)));
+        assert_eq!(client.calls.get(),2);
+    }
+    #[test]
+    fn failed_verified_credential_write_keeps_recoverable_revocation_marker() {
+        use crate::android_refresh_cycle::{connect_once,Credential,CredentialStore,RefreshError};
+        use std::cell::RefCell;
+        struct Store {value:RefCell<Option<Zeroizing<Vec<u8>>>>,writes:Cell<usize>}
+        impl CredentialStore for Store {
+            fn load(&self)->Result<Option<Credential>,()> {self.value.borrow().as_ref().map(|v|Credential::decode(v)).transpose()}
+            fn store(&self,value:&Credential)->Result<(),()> {
+                let n=self.writes.get()+1;self.writes.set(n);
+                if n==2 {return Err(());}
+                *self.value.borrow_mut()=Some(value.encode());Ok(())
+            }
+        }
+        let mut client=fake("chart_sync:read");let base=String::from_utf8(body("chart_sync:read")).unwrap();
+        client.response=base.replacen('}',&format!(",\"refresh_token\":\"{}\"}}","r".repeat(43)),1).into_bytes();
+        let store=Store{value:RefCell::new(None),writes:Cell::new(0)};let now=Instant::now();
+        assert!(matches!(connect_once(&store,&client,approved(),||now),Err(RefreshError::Storage)));
+        let retained=store.load().unwrap().unwrap();
+        assert!(retained.revoke_pending());assert_eq!(retained.token(),"r".repeat(43));
     }
     #[test]
     fn denial_never_dispatches() {

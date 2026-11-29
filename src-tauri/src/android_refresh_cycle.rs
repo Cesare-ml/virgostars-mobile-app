@@ -5,6 +5,7 @@ use crate::android_connected_session::{profile_id, VerifiedSession};
 use crate::android_connected_session::{self, SessionTransport};
 use crate::android_login_attempt::LoginDecision;
 use crate::android_token_exchange::{self, TokenTransport};
+use crate::android_refresh_transport::NetworkRevoke;
 use std::sync::Mutex;
 use std::time::Instant;
 use zeroize::Zeroizing;
@@ -31,6 +32,12 @@ impl Credential {
     pub(crate) fn in_flight(&self) -> bool { self.state == CredentialState::InFlight }
     pub(crate) fn revoke_pending(&self) -> bool { self.state == CredentialState::RevokePending }
     pub(crate) fn mark_revoke_pending(&mut self) { self.state = CredentialState::RevokePending; }
+    /// Before profile verification, retain the token solely for revocation.
+    fn unverified_for_revocation(token:String)->Result<Self,()> {
+        let mut credential=Self::ready("00000000-0000-0000-0000-000000000000",token)?;
+        credential.mark_revoke_pending();
+        Ok(credential)
+    }
     pub(crate) fn encode(&self) -> Zeroizing<Vec<u8>> {
         let mut data=Zeroizing::new(Vec::with_capacity(81));
         data.push(1);
@@ -84,8 +91,8 @@ pub(crate) fn disconnect<S:CredentialStore,T:RevokeTransport>(store:&S,transport
 }
 
 /// First persistent exchange. The existing credential is never silently
-/// replaced, and the newly received secret is persisted only after the
-/// server has verified the account. The caller must also serialize account
+/// replaced. A newly received secret is initially usable only for revocation;
+/// it becomes a refresh credential after server verification. The caller must serialize account
 /// selection and logout around this operation.
 pub(crate) fn connect_once<S:CredentialStore,T:TokenTransport+SessionTransport>(
     store:&S, transport:&T, decision:LoginDecision, now:impl Fn()->Instant,
@@ -95,6 +102,13 @@ pub(crate) fn connect_once<S:CredentialStore,T:TokenTransport+SessionTransport>(
     store.can_store().map_err(|_|RefreshError::Storage)?;
     let (grant,token)=android_token_exchange::exchange_persistent(transport,decision,now())
         .map_err(|_|RefreshError::Uncertain)?;
+    let provisional=Credential::unverified_for_revocation(token.to_string()).map_err(|_|RefreshError::Uncertain)?;
+    if store.store(&provisional).is_err() {
+        // The token is known but local storage failed. Best-effort revocation
+        // reduces exposure; a lost response still leaves an uncertain grant.
+        let _=NetworkRevoke{transport}.revoke(&token);
+        return Err(RefreshError::Storage);
+    }
     let session=android_connected_session::verify(transport,grant,&now).map_err(|_|RefreshError::Uncertain)?;
     if session.remaining_seconds(now())==0 { return Err(RefreshError::Uncertain); }
     let credential=Credential::ready(session.profile_ref(),token.to_string()).map_err(|_|RefreshError::Uncertain)?;
