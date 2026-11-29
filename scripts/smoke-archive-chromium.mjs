@@ -35,6 +35,7 @@ await page.addInitScript(()=>{
     }
     if(command==='chart_archive') {
       const request=args.request, charts=JSON.parse(localStorage.getItem('fixture-charts')||'[]');
+      if(request.operation==='list' && globalThis.failNextArchiveList) {globalThis.failNextArchiveList=false;throw Error('synthetic unavailable list');}
       if(request.operation==='save') {
         if(globalThis.failNextArchive){globalThis.failNextArchive=false;return {protocolVersion:1,status:'archive_full'};}
         const index=charts.findIndex(x=>x.id===request.chart.id), previous=index<0?null:charts[index];
@@ -43,7 +44,12 @@ await page.addInitScript(()=>{
         localStorage.setItem('fixture-charts',JSON.stringify(charts));
         if(globalThis.loseNextArchiveReply){globalThis.loseNextArchiveReply=false;throw Error('synthetic lost reply');}
       }
-      if(request.operation==='delete') {const index=charts.findIndex(x=>x.id===request.id);if(index>=0)charts.splice(index,1);localStorage.setItem('fixture-charts',JSON.stringify(charts));}
+      if(request.operation==='delete') {
+        if(globalThis.loseDeleteBeforeCommit){globalThis.loseDeleteBeforeCommit=false;throw Error('synthetic lost delete');}
+        const index=charts.findIndex(x=>x.id===request.id);if(index>=0)charts.splice(index,1);
+        localStorage.setItem('fixture-charts',JSON.stringify(charts));
+        if(globalThis.loseDeleteAfterCommit){globalThis.loseDeleteAfterCommit=false;throw Error('synthetic lost delete');}
+      }
       return {protocolVersion:1,status:'ok',charts,legacyPresent:false};
     }
     if(command==='calculate_chart') {
@@ -171,5 +177,29 @@ try {
   await page.evaluate(()=>globalThis.releaseFixtureStartup());
   await page.waitForTimeout(200);
   assert.ok(await page.locator('[aria-labelledby=saved-charts-title]').isVisible(),'late startup must not take over user navigation');
-  console.log('Synthetic browser flow passed: save-before-failure, retry, sky navigation, update, election, search, startup and cancelled startup.');
+  await page.reload();
+  await page.getByRole('heading',{name:'Alfa fittizia'}).waitFor({timeout:45000});
+  await page.getByRole('button',{name:'Archivio',exact:true}).click();
+  await page.getByRole('button',{name:'Elimina Alfa fittizia'}).click();
+  await page.evaluate(()=>{globalThis.loseDeleteBeforeCommit=true;});
+  await page.getByRole('button',{name:'Conferma eliminazione'}).click();
+  await page.getByText('Esito non confermato:',{exact:false}).waitFor();
+  await page.evaluate(()=>{globalThis.failNextArchiveList=true;});
+  await page.getByRole('button',{name:'Ricarica archivio'}).click();
+  await page.getByText('Archivio non disponibile su questo dispositivo.').waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode),'natal-transits','failed reload must not clear the startup preference');
+  await page.getByRole('button',{name:'Ricarica archivio'}).click();
+  await page.getByRole('button',{name:'Elimina Alfa fittizia'}).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode),'natal-transits','an existing chart must remain the startup chart');
+  await page.getByRole('button',{name:'Elimina Alfa fittizia'}).click();
+  await page.evaluate(()=>{globalThis.loseDeleteAfterCommit=true;});
+  await page.getByRole('button',{name:'Conferma eliminazione'}).click();
+  await page.getByText('Esito non confermato:',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Ricarica archivio'}).click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fixture-startup')).mode==='sky');
+  assert.equal(await page.getByRole('button',{name:'Elimina Alfa fittizia'}).count(),0);
+  await page.getByRole('button',{name:'Carta',exact:true}).click();
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  await page.getByRole('button',{name:'Salva nell’archivio'}).waitFor();
+  console.log('Synthetic browser flow passed: save retries, uncertain deletion reconciliation, sky navigation, election, search and startup.');
 } finally {await browser.close();}

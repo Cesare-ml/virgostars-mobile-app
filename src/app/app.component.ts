@@ -121,6 +121,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly archiveState=signal<ArchiveResult | null>(null);
   readonly archiveBusy=signal(false);
   readonly pendingArchiveDelete=signal<string | null>(null);
+  private uncertainArchiveDelete:string|null=null;
   readonly archiveNotice=signal<'saved'|'opened'|''>('');
   readonly archiveChartError=signal(false);
   readonly activeArchiveId=signal<string | null>(null);
@@ -159,8 +160,21 @@ export class AppComponent implements OnInit, OnDestroy {
   async refreshArchive():Promise<void> {
     if(this.archiveBusy()) return;
     this.archiveBusy.set(true);
-    try { this.archiveState.set(await archiveOperation({operation:'list'})); }
+    try {
+      const response=await archiveOperation({operation:'list'});
+      this.archiveState.set(response);
+      if(response.kind==='ready' && this.uncertainArchiveDelete) {
+        const id=this.uncertainArchiveDelete;
+        this.uncertainArchiveDelete=null;
+        if(!response.charts.some(chart=>chart.id===id)) this.forgetDeletedChart(id);
+      }
+    }
     finally { this.archiveBusy.set(false); }
+  }
+  private forgetDeletedChart(id:string):void {
+    if(this.activeArchiveId()===id) this.activeArchiveId.set(null);
+    if(this.startup().chartId===id) this.setStartup('sky',null);
+    if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
   }
   async saveArchivedChart():Promise<void> {
     this.pauseLiveSky();
@@ -234,11 +248,12 @@ export class AppComponent implements OnInit, OnDestroy {
   async deleteArchivedChart(id:string):Promise<void> {
     if(this.archiveBusy() || this.pendingArchiveDelete()!==id) return;
     this.archiveBusy.set(true);this.archiveNotice.set('');
-    try {const response=await archiveOperation({operation:'delete',id});this.archiveState.set(response);if(response.kind==='ready') {
-      if(this.activeArchiveId()===id) this.activeArchiveId.set(null);
-      if(this.startup().chartId===id) this.setStartup('sky',null);
-      if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
-    }this.pendingArchiveDelete.set(null);}
+    try {
+      const response=await archiveOperation({operation:'delete',id});this.archiveState.set(response);
+      if(response.kind==='ready') this.forgetDeletedChart(id);
+      else if(response.kind==='outcome_unknown') this.uncertainArchiveDelete=id;
+      this.pendingArchiveDelete.set(null);
+    }
     finally {this.archiveBusy.set(false);}
   }
   readonly ephemeris = signal<EphemerisStatus | null>(null);
