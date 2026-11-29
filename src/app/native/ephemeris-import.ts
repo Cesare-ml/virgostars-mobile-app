@@ -5,7 +5,7 @@ export const MAX_EPHEMERIS_BYTES = 8 * 1024 * 1024 * 1024;
 export type EphemerisStatus = {available: boolean; installedBytes: number | null; startJulianDayTdb: number | null; endJulianDayTdb: number | null;
   usno:{startJulianDayUt:number;endJulianDayUt:number;predictions:boolean}|null;
   chiron:{startJulianDayTdb:number;endJulianDayTdb:number}|null};
-export type ImportResult = 'imported' | 'cancelled' | 'invalid_file' | 'invalid_size' | 'storage_error' | 'unavailable' | 'missing_usno_files' | 'outcome_unknown';
+export type ImportResult = 'imported' | 'cancelled' | 'invalid_file' | 'invalid_size' | 'storage_error' | 'unavailable' | 'missing_usno_files' | 'outcome_unknown' | 'busy' | 'expired';
 export type ImportTransport = {invoke(command:string, args?:Record<string, unknown>):Promise<unknown>};
 const native:ImportTransport = {invoke:(command,args)=>invoke(command,args)};
 
@@ -56,9 +56,12 @@ export async function importEphemeris(file:Blob, signal:AbortSignal, progress:(n
     if (finishing) {
       if (error === 'invalid_file') return 'invalid_file';
       if (error === 'storage_error' || error === 'incomplete') return 'storage_error';
+      if (error === 'expired') return 'expired';
       return 'outcome_unknown';
     }
     if (signal.aborted) return 'cancelled';
+    if (error === 'busy') return 'busy';
+    if (error === 'expired') return 'expired';
     if (error === 'invalid_file') return 'invalid_file';
     if (error === 'invalid_size') return 'invalid_size';
     if (error === 'storage_error' || error === 'incomplete') return 'storage_error';

@@ -45,6 +45,14 @@ test('a confirmed finish wins over a concurrent cancellation, and native validat
     assert.equal(await importEphemeris(new Blob(['test']),abort.signal,()=>{},transport),expected);
   }
 });
+test('busy and expired import sessions produce actionable, definite outcomes',async()=>{
+  for(const [step,error,expected] of [['ephemeris_import_begin','busy','busy'],['ephemeris_import_chunk','expired','expired'],['ephemeris_import_finish','expired','expired']]) {
+    const calls=[];
+    const transport={invoke:async(command)=>{calls.push(command);if(command===step) throw error;if(command==='ephemeris_import_begin') return 11;}};
+    assert.equal(await importEphemeris(new Blob(['test']),new AbortController().signal,()=>{},transport),expected);
+    assert.equal(calls.includes('ephemeris_import_cancel'),step!=='ephemeris_import_begin');
+  }
+});
 test('empty and oversized files never reach native transport', async()=>{
   const transport={invoke:async()=>{throw Error('unexpected call');}};
   assert.equal(await importEphemeris(new Blob([]),new AbortController().signal,()=>{},transport),'invalid_size');
