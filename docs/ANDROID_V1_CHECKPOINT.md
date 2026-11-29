@@ -187,3 +187,19 @@ or signing is performed by this checkpoint.
 
 Android's official guides describe [configuring App Links](https://developer.android.com/training/app-links/add-applinks)
 and [verifying their domain association](https://developer.android.com/training/app-links/verify-applinks).
+
+The read-only `scripts/android-assetlinks.mjs` prepares a candidate statement
+from a public SHA-256 certificate fingerprint or checks the fixed public
+`virgostars.it` association. It does not access a signing key, modify the site,
+enable login or establish device verification. Use the certificate of the build
+being tested (for Play distribution, the Play app-signing certificate):
+
+```powershell
+node scripts/android-assetlinks.mjs candidate 'AA:BB:...'
+node scripts/android-assetlinks.mjs check 'AA:BB:...'
+```
+
+Replace the example with all 32 colon-separated bytes. Preserve other site
+statements when preparing the final JSON; do not publish a debug certificate as
+the production identity. An `associated` result checks the hosted JSON only;
+Android device verification and the staging login flow remain separate gates.
