@@ -41,6 +41,7 @@ await page.addInitScript(()=>{
         const chart={...request.chart,createdAtMs:previous?.createdAtMs??1000,updatedAtMs:2000};
         if(index<0) charts.push(chart);else charts[index]=chart;
         localStorage.setItem('fixture-charts',JSON.stringify(charts));
+        if(globalThis.loseNextArchiveReply){globalThis.loseNextArchiveReply=false;throw Error('synthetic lost reply');}
       }
       if(request.operation==='delete') {const index=charts.findIndex(x=>x.id===request.id);if(index>=0)charts.splice(index,1);localStorage.setItem('fixture-charts',JSON.stringify(charts));}
       return {protocolVersion:1,status:'ok',charts,legacyPresent:false};
@@ -63,9 +64,18 @@ await page.addInitScript(()=>{
 try {
   await page.goto('http://localhost/',{waitUntil:'domcontentloaded'});
   await page.locator('vs-chart-wheel').waitFor({timeout:45000});
+  const menu=page.getByRole('navigation',{name:'Sezioni della carta'});
+  await menu.getByRole('button',{name:'Strumenti'}).click();
+  await page.evaluate(()=>{globalThis.loseNextArchiveReply=true;});
+  await page.getByRole('button',{name:'Salva nell’archivio'}).click();
+  await page.getByText('Esito non confermato:',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-charts')).length),1);
+  await page.getByRole('button',{name:'Salva nell’archivio'}).click();
+  await page.getByText('Tema salvato nell’archivio.').waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-charts')).length),1,'unsaved chart retry must update the saved chart');
+  await page.evaluate(()=>localStorage.removeItem('fixture-charts'));
   await page.getByRole('button',{name:'Archivio',exact:true}).click();
   await page.getByRole('button',{name:'Nuovo tema'}).click();
-  const menu=page.getByRole('navigation',{name:'Sezioni della carta'});
   await page.getByLabel('Nome del tema',{exact:true}).fill('Alfa fittizia');
   await page.getByLabel('Data e ora locali').fill('2000-01-01T12:00');
   await page.getByLabel('Fuso orario IANA (es. Europe/Rome)').fill('UTC');
@@ -76,6 +86,11 @@ try {
   await page.getByRole('button',{name:'Salva',exact:true}).click();
   await page.getByText('Archivio pieno.').waitFor();
   assert.equal(await page.evaluate(()=>globalThis.calculationCount),calculationsBeforeSave,'do not calculate an unsaved new chart');
+  await page.evaluate(()=>{globalThis.loseNextArchiveReply=true;});
+  await page.getByRole('button',{name:'Salva',exact:true}).click();
+  await page.getByText('Esito non confermato:',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-charts')).length),1);
+  assert.equal(await page.evaluate(()=>globalThis.calculationCount),calculationsBeforeSave,'uncertain save must not start calculation');
   await page.evaluate(()=>{globalThis.failNextCalculation=true;});
   await page.getByRole('button',{name:'Salva',exact:true}).click();
   await page.getByText('Impossibile calcolare il tema',{exact:false}).waitFor();
@@ -110,8 +125,13 @@ try {
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await page.getByRole('button',{name:'Erigi elettiva'}).click();
   await page.getByLabel('Nome elettiva').fill('Elettiva fittizia');
+  await page.evaluate(()=>{globalThis.loseNextArchiveReply=true;});
   await page.getByRole('button',{name:'Salva nuova elettiva'}).click();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('fixture-charts')).length===2);
+  await page.getByText('Esito non confermato:',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Salva nuova elettiva'}).click();
+  await page.getByText('Tema salvato nell’archivio.').waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-charts')).length),2,'election retry must update the saved chart');
   await page.getByRole('button',{name:'Archivio',exact:true}).click();
   await page.getByLabel('Cerca nell’archivio').fill('elettiva');
   assert.equal(await page.locator('[aria-labelledby=saved-charts-title] .session-row').count(),1);

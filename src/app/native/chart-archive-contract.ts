@@ -21,7 +21,7 @@ export type ArchiveOperation =
 
 export type ArchiveFailure =
   | 'not_native' | 'invalid_request' | 'not_found' | 'archive_full'
-  | 'archive_unavailable' | 'archive_corrupt' | 'archive_newer' | 'archive_locked' | 'unavailable';
+  | 'archive_unavailable' | 'archive_corrupt' | 'archive_newer' | 'archive_locked' | 'unavailable' | 'outcome_unknown';
 
 export type ArchiveResult =
   | Readonly<{kind: 'ready'; charts: readonly SavedChartV1[]; legacyPresent: boolean}>
@@ -116,7 +116,7 @@ function decodeSavedChart(raw: unknown, seen: Set<string>): SavedChartV1 {
 
 type DecodedArchive =
   | Readonly<{status: 'ok'; charts: readonly SavedChartV1[]; legacyPresent: boolean}>
-  | Readonly<{status: Exclude<ArchiveFailure, 'not_native' | 'unavailable'>}>;
+  | Readonly<{status: Exclude<ArchiveFailure, 'not_native' | 'unavailable' | 'outcome_unknown'>}>;
 
 /** Detached, frozen values from one native response; throws a generic error otherwise. */
 export function decodeArchiveResponse(raw: unknown): DecodedArchive {
@@ -124,7 +124,7 @@ export function decodeArchiveResponse(raw: unknown): DecodedArchive {
     if (!plainObject(raw) || field(raw, 'protocolVersion') !== 1) throw new Error(PROTOCOL_ERROR);
     const status = field(raw, 'status');
     if (typeof status === 'string' && FAILURES.includes(status)) {
-      return Object.freeze({status: status as Exclude<ArchiveFailure, 'not_native' | 'unavailable'>});
+      return Object.freeze({status: status as Exclude<ArchiveFailure, 'not_native' | 'unavailable' | 'outcome_unknown'>});
     }
     const charts = field(raw, 'charts');
     if (status !== 'ok' || !Array.isArray(charts) || Object.getPrototypeOf(charts) !== Array.prototype ||
@@ -166,14 +166,16 @@ export async function requestArchive(
 ): Promise<ArchiveResult> {
   const request = wireRequest(operation);
   if (!request) return {kind: 'invalid_request'};
+  let invoked = false;
   try {
     if (!transport.isNative()) return {kind: 'not_native'};
+    invoked = true;
     const decoded = decodeArchiveResponse(await transport.invoke('chart_archive', {request}));
     return decoded.status === 'ok'
       ? {kind: 'ready', charts: decoded.charts, legacyPresent: decoded.legacyPresent}
       : {kind: decoded.status};
   } catch {
-    return {kind: 'unavailable'};
+    return {kind: invoked && request.operation !== 'list' ? 'outcome_unknown' : 'unavailable'};
   }
 }
 

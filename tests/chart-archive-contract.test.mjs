@@ -141,6 +141,16 @@ test('browser preview, archive states and native failures stay distinct and opaq
   assert.deepEqual(await requestArchive(native(() => ({status: 'ok'})), {operation: 'list'}), {kind: 'unavailable'});
 });
 
+test('lost or malformed write responses are uncertain while explicit native failures remain distinct', async () => {
+  const operations = [{operation:'save', chart:record()}, {operation:'delete', id:ID_A}];
+  for (const operation of operations) {
+    assert.deepEqual(await requestArchive({isNative:()=>true, invoke:async()=>{throw Error('private');}}, operation), {kind:'outcome_unknown'});
+    assert.deepEqual(await requestArchive(native(()=>({status:'ok'})), operation), {kind:'outcome_unknown'});
+    assert.deepEqual(await requestArchive(native(()=>({protocolVersion:1,status:'archive_full'})), operation), {kind:'archive_full'});
+    assert.deepEqual(await requestArchive({isNative:()=>{throw Error('private');}, invoke:async()=>null}, operation), {kind:'unavailable'});
+  }
+});
+
 test('chart ids are canonical lowercase UUIDs from the platform generator', () => {
   assert.match(newChartId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.notEqual(newChartId(), newChartId());
