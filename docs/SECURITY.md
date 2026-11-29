@@ -1,5 +1,15 @@
 # Security and privacy
 
+The Angular CLI development dependency tree pins `glob` 14.0.2 and
+`minimatch` 11.0.1 with npm overrides to address their traversal and pattern
+matching advisories. These are major-version overrides outside Angular CLI's
+declared dependency ranges, so they must be reviewed when updating the CLI or
+adding consumers: matching behavior can differ for edge-case patterns. A
+synthetic package traversal test checks the app's present build-tool usage;
+it does not prove compatibility with every CLI command. Audit results describe
+the npm dependency graph at the time of the check, not the Rust dependencies or
+the security of the final mobile binary.
+
 Android city search uses a bundled desktop catalog copied to private storage after checksum verification. Search input stays on the device; no file paths or SQL are accepted from the WebView. See [desktop city catalog](DESKTOP_CITIES.md).
 
 **Current version has no login, account cache, remote API calls or synchronization.** The experimental new-chart form accepts local civil time, an IANA zone and coordinates. Save persists those inputs to the encrypted archive before passing a resolved UTC instant and coordinates to a local calculation command. A failed save stops calculation; a failed calculation can leave the saved inputs in the archive. The archive uses an in-memory SQLite database sealed with XChaCha20-Poly1305, a random data key wrapped with AES-GCM by Android Keystore, and Android's no-backup directory; key loss or uninstall makes it unrecoverable. It has no profile isolation or account access controls and has not received an independent security review. See [archive design and limitations](ARCHIVE_CORE_EXPERIMENT.md). Image export controls are currently hidden. Android display preferences are typed non-personal values stored in app-private no-backup files; the older WebView values may remain after migration. Android startup preference stores a mode and an optional local chart UUID in a separate no-backup file; that UUID is a pseudonymous reference, not encrypted chart contents. Place and archive searches are local. The default VirgoStars provider requires external DE441 data; Swiss is explicitly selected, optional and local-only. No data paths are accepted from the WebView. See [display preference persistence](PREFERENCES_PERSISTENCE.md).
