@@ -48,7 +48,7 @@ try {
       }
       if(command==='ephemeris_import_begin') {if(args.kind!==undefined && args.kind!=='stars' && args.kind!=='synods')throw Error('wrong import kind');globalThis.fixtureImportKind=args.kind ?? 'de441';return 41;}
       if(command==='ephemeris_import_chunk' || command==='ephemeris_import_cancel')return null;
-      if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport || globalThis.failSynodImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;if(globalThis.fixtureImportKind==='synods')globalThis.synodArchiveInstalled=true;return null;}
+      if(command==='ephemeris_import_finish') {if(globalThis.deferImport){globalThis.deferImport=false;await new Promise(resolve=>{globalThis.finishImport=resolve;});}if(globalThis.failStarImport || globalThis.failSynodImport)throw 'invalid_file';if(globalThis.fixtureImportKind==='stars')globalThis.starCatalogInstalled=true;if(globalThis.fixtureImportKind==='synods')globalThis.synodArchiveInstalled=true;if(globalThis.loseImportReply)throw Error('fictional lost finish reply');return null;}
       if(command==='synod_events') {
         if(globalThis.deferSynods){globalThis.deferSynods=false;await new Promise(resolve=>{globalThis.finishSynods=resolve;});}
         if(!globalThis.synodArchiveInstalled)return {protocolVersion:1,status:'archive_missing',records:[]};
@@ -112,6 +112,13 @@ try {
   await page.evaluate(()=>{globalThis.failSynodImport=false;});
   await synods.locator('input[type=file]').setInputFiles(eventFile);
   await synods.getByText('Archivio installato e verificato.').waitFor();
+  await synods.getByRole('button',{name:'Mostra sinodi registrati'}).click();
+  assert.match(await synods.innerText(),/Marte[\s\S]*D1/);
+  await page.evaluate(()=>{globalThis.loseImportReply=true;});
+  await synods.locator('input[type=file]').setInputFiles(eventFile);
+  await synods.getByText('Esito incerto: l’archivio potrebbe essere stato sostituito.',{exact:false}).waitFor();
+  assert.equal(await synods.getByRole('button',{name:/^D1 ·/}).count(),0);
+  await page.evaluate(()=>{globalThis.loseImportReply=false;});
   await synods.getByRole('button',{name:'Mostra sinodi registrati'}).click();
   assert.match(await synods.innerText(),/Marte[\s\S]*D1/);
   await page.evaluate(()=>{globalThis.failSynodImport=true;});
@@ -397,6 +404,13 @@ try {
   assert.match(await lots.innerText(),/finché non viene calcolata/);
   await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
   assert.match(await stars.locator('li').innerText(),/Example 119/);
+  await page.evaluate(()=>{globalThis.loseImportReply=true;});
+  await input.setInputFiles(file);
+  await stars.getByText('Esito incerto: il catalogo potrebbe essere stato sostituito.',{exact:false}).waitFor();
+  assert.equal(await stars.locator('li').count(),0);
+  await page.evaluate(()=>{globalThis.loseImportReply=false;});
+  await stars.getByRole('button',{name:'Calcola stelle del tema'}).click();
+  assert.match(await stars.locator('li').innerText(),/Example 119/);
   await input.setInputFiles(file);
   await stars.getByText('Catalogo installato. Calcola le stelle.').waitFor();
   assert.equal(await stars.locator('li').count(),0);
@@ -411,6 +425,14 @@ try {
   await menu.getByRole('button',{name:'Strumenti'}).click();
   await page.waitForTimeout(300);
   assert.equal(await stars.locator('li').count(),0);
+  await bottom.getByRole('button',{name:'Opzioni'}).click();
+  await page.getByRole('button',{name:'Effemeridi DE441'}).click();
+  await page.evaluate(()=>{globalThis.loseImportReply=true;});
+  await de441.setInputFiles({name:'fictional.eph',buffer:Buffer.from('fake')});
+  await page.getByText('Esito incerto: i dati potrebbero essere stati sostituiti.',{exact:false}).waitFor();
+  await page.evaluate(()=>{globalThis.loseImportReply=false;});
+  await bottom.getByRole('button',{name:'Carta'}).click();
+  await page.getByRole('button',{name:'Ricalcola questo tema'}).waitFor();
   assert.deepEqual(errors,[]);
   console.log('Synthetic fixed-star filtering, position details, import and ephemeris refresh smoke passed.');
 } finally {await browser.close();}

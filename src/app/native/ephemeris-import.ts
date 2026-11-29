@@ -5,7 +5,7 @@ export const MAX_EPHEMERIS_BYTES = 8 * 1024 * 1024 * 1024;
 export type EphemerisStatus = {available: boolean; installedBytes: number | null; startJulianDayTdb: number | null; endJulianDayTdb: number | null;
   usno:{startJulianDayUt:number;endJulianDayUt:number;predictions:boolean}|null;
   chiron:{startJulianDayTdb:number;endJulianDayTdb:number}|null};
-export type ImportResult = 'imported' | 'cancelled' | 'invalid_file' | 'invalid_size' | 'storage_error' | 'unavailable' | 'missing_usno_files';
+export type ImportResult = 'imported' | 'cancelled' | 'invalid_file' | 'invalid_size' | 'storage_error' | 'unavailable' | 'missing_usno_files' | 'outcome_unknown';
 export type ImportTransport = {invoke(command:string, args?:Record<string, unknown>):Promise<unknown>};
 const native:ImportTransport = {invoke:(command,args)=>invoke(command,args)};
 
@@ -29,6 +29,7 @@ export async function importEphemeris(file:Blob, signal:AbortSignal, progress:(n
   const max = spec?.kind === 'synods' ? 6*1024*1024 : spec?.kind === 'stars' ? 8*1024*1024 : spec?.kind === 'chiron' ? 32*1024*1024 : spec?.kind === 'usno' ? 12*1024*1024 : MAX_EPHEMERIS_BYTES;
   if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > max) return 'invalid_size';
   let id:number | undefined;
+  let finishing=false;
   try {
     if (signal.aborted) return 'cancelled';
     const received = await transport.invoke('ephemeris_import_begin', spec ? {size:file.size,...spec} : {size:file.size});
@@ -45,10 +46,18 @@ export async function importEphemeris(file:Blob, signal:AbortSignal, progress:(n
       progress(offset / file.size);
     }
     if (signal.aborted) return 'cancelled';
+    finishing=true;
     await transport.invoke('ephemeris_import_finish', {id});
     id = undefined;
     return 'imported';
   } catch (error) {
+    // Once finish is sent, a lost IPC response cannot establish whether the
+    // native side committed. Native validation/storage errors are explicit.
+    if (finishing) {
+      if (error === 'invalid_file') return 'invalid_file';
+      if (error === 'storage_error' || error === 'incomplete') return 'storage_error';
+      return 'outcome_unknown';
+    }
     if (signal.aborted) return 'cancelled';
     if (error === 'invalid_file') return 'invalid_file';
     if (error === 'invalid_size') return 'invalid_size';

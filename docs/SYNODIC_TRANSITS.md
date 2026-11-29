@@ -14,8 +14,9 @@ The app includes no event dataset. The user must supply the exact historical
 Studio snapshot dated 2026-11-10 through the file picker. The import is limited
 to 6 MiB, streamed in 64 KiB chunks to an app-private staging file, checked
 against the Desktop-pinned SHA-256 and fully audited by the pinned
-`VirgoStars-Event-Ephemeris` reader before replacement. A failed import keeps
-the previous archive. The hash authenticates the expected bytes, not their
+`VirgoStars-Event-Ephemeris` reader before replacement. A confirmed failed import
+keeps the previous archive; if the final response is lost, replacement is
+uncertain and the app clears the in-memory results. The hash authenticates the expected bytes, not their
 scientific accuracy, complete coverage or rights. The separately licensed
 snapshot has no mobile redistribution approval; no archive is downloaded,
 bundled or published here.

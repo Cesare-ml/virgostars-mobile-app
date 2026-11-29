@@ -26,6 +26,15 @@ audit. It remains local; its temporary verified snapshot is removed on normal
 reader drop but may survive a process interruption. No synod dataset is
 bundled or downloaded. See [recorded synods](SYNODIC_TRANSITS.md).
 
+If the native import finalization reply is lost, the app reports an uncertain
+outcome: the file may already have been replaced. It invalidates affected
+in-memory stars or synods and marks ephemeris-dependent charts for
+recalculation. A cancellation before finalization does not commit; a confirmed
+successful finalization remains successful even if cancellation was requested
+while awaiting its reply. Explicit native validation or storage errors remain
+definite failures. Synthetic tests cover these races, not process crashes or
+physical-device power loss.
+
 A separate opt-in native HTTPS transport exists for future account work, but is not wired into the app or its IPC. It uses a bundled certificate-root snapshot, which needs an explicit trust-store, revocation and update policy before release. The transport is blocking and must run on a native worker if integrated. See [Android v1 checkpoint](ANDROID_V1_CHECKPOINT.md).
 
 An opt-in Android test configuration connects the native coordinator, a Keystore-wrapped cache key and a minimal account IPC. The default build does not register that command. It requests read-only scope and exposes bounded chart summaries, not tokens or callback URLs, to the WebView. The coordinator rechecks the grant after downloading and prevents a session replaced during the download from writing. Local sign-out is not server revocation, which can still race with the final check. This is not complete account isolation or offline authorization. Profile-derived filenames are pseudonymous; cached chart data remain encrypted on disk.
