@@ -185,9 +185,14 @@ after the application and release gates are ready.
   section. This test build requests only read scope and rejects a token or
   verified session carrying a broader scope; it keeps the access credential
   in native memory and uses a separate encrypted cache; it does not persist a
-  refresh token, import into the local editable archive, open remote charts or
-  synchronize edits and deletions. The account list is cleared on backgrounding
-  or before a fresh sync. A test x86_64 emulator confirmed the archive, opening
+  refresh token, automatically import into the local editable archive, or
+  synchronize edits and deletions. A remote chart can be calculated locally
+  after another verified snapshot refresh if its civil time, time zone and
+  coordinates are available; repeated local times require an explicit choice,
+  and missing or nonexistent values are not guessed. The temporary account
+  chart and list are cleared on backgrounding or sign-out; the list is also
+  cleared before a fresh sync. An explicit save can create a separate local
+  copy. A test x86_64 emulator confirmed the archive, opening
   the external browser, rejecting a synthetic wrong-state callback without
   displaying it, and cancellation. No real authorization, domain verification,
   server synchronization or Android physical-device test was performed.

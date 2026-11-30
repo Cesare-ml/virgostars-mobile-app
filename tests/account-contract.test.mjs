@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { requestAccount } from '../src/app/native/account-contract.ts';
 import {readFileSync} from 'node:fs';
 
-const chart={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name:'Tema fittizio',localDate:'2000-01-01',localTime:null,timeZone:null,placeName:''};
+const chart={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name:'Tema fittizio',localDate:'2000-01-01',localTime:null,timeZone:null,placeName:'',latitudeMicrodegrees:null,longitudeMicrodegrees:null};
 const transport = value => ({isNative:()=>true,invoke:async (command,args)=>{
   assert.equal(command,'account_control'); assert.deepEqual(args,{operation:'sync'}); return value;
 }});
@@ -11,12 +11,17 @@ test('account sync returns only bounded read-only summaries without inventing bi
   const result=await requestAccount(transport({version:1,status:'synced',charts:[chart]}),'sync');
   assert.equal(result.kind,'ready'); assert.equal(result.charts[0].localTime,null);
   assert.equal(result.charts[0].name,chart.name);
+  const located={...chart,localTime:'12:34:56',timeZone:'Europe/Rome',latitudeMicrodegrees:41893000,longitudeMicrodegrees:12483000};
+  const complete=await requestAccount(transport({version:1,status:'synced',charts:[located]}),'sync');
+  assert.equal(complete.kind,'ready');assert.equal(complete.charts[0].latitudeMicrodegrees,41893000);
 });
 test('account rejects unknown fields, duplicate ids, credentials and malformed data', async()=>{
   for(const value of [
     {version:1,status:'synced',charts:[chart,chart]},
     {version:1,status:'synced',charts:[{...chart,notes:'private'}]},
     {version:1,status:'synced',charts:[{...chart,localTime:'unknown'}]},
+    {version:1,status:'synced',charts:[{...chart,latitudeMicrodegrees:1}]},
+    {version:1,status:'synced',charts:[{...chart,latitudeMicrodegrees:90000001,longitudeMicrodegrees:1}]},
     {version:1,status:'connected',charts:[chart]},
     {version:1,status:'connected',charts:null,accessToken:'never-accepted'},
     {version:2,status:'connected',charts:null},
