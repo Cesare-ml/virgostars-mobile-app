@@ -204,19 +204,24 @@ after the application and release gates are ready.
 ## Login and sync: remaining implementation
 
 The currently deployed Desktop path is not sufficient to claim Android support.
-The inspected backend candidate recognizes an Android client in its PKCE policy,
-but bootstrap supplies no Android redirect; session, persistent refresh and
-some write paths are restricted to Desktop. The Desktop candidate itself still
-needs a real-account end-to-end check. Do not use its desktop client identity or
-loopback redirect to bypass the Android restrictions.
+The inspected backend candidate includes a fixed Android redirect and a
+separately gated, read-only Android session and refresh path for staging; this
+does not establish that the path is active or verified in production. The
+Desktop candidate itself still needs a real-account end-to-end check. Do not
+use its desktop client identity or loopback redirect to bypass the Android
+restrictions.
 
-The server also has an isolated, default-off Android session-handler candidate
-on `codex/mobile-chart-sync-20261120`; its unit tests use synthetic actor
-contexts and do not establish live authentication or account isolation. The
-inspected chart-sync service provides snapshot/delta and chart-creation paths;
-equivalent versioned update/delete paths for existing charts have not been
-identified. Bidirectional editing or deletion must not be claimed until their
-owner checks, conflict rules and end-to-end behavior are implemented and tested.
+The inspected backend has snapshot/delta reads and a chart-creation service with
+idempotent mutations. It also has a lifecycle service for prepare, delete and
+account-chart selection, including ownership checks, an HMAC precondition,
+conflict handling and mutation replay protection. Both write services explicitly
+require the Desktop client identity and the relevant write scopes; the current
+Android candidate rejects wider grants. A general versioned update of an existing
+chart has not been identified in these services. Reuse these contracts when
+designing Android writes, but do not treat them as Android authorization or as
+proof of the currently deployed backend's exact state. Bidirectional editing and
+deletion remain unavailable in the mobile app until Android authorization,
+transactional outbox, conflicts and end-to-end behavior are implemented and tested.
 
 Before enabling the Android path:
 
