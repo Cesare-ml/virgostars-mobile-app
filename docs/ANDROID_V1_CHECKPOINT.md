@@ -274,9 +274,11 @@ the sealed archive to schema 4; older versions refuse that schema. These are
 synthetic client tests, not evidence of deployed or device-tested synchronization.
 The baseline comparison covers only fields the mobile archive can represent.
 The server fingerprint protects the interval after preparation, but it does not
-prove that unseen online fields were unchanged before preparation. In particular,
-checked deletion removes the complete online chart. A full baseline or another
-verified concurrency mechanism is required before production deletion.
+prove that unseen online fields were unchanged before preparation. The backend
+candidate therefore refuses checked deletion when unseen content, an unknown
+field, a non-default classification or the account-chart designation is present.
+Checked deletion otherwise removes the complete online chart. A full baseline or
+another verified concurrency mechanism is required before production deletion.
 
 Synthetic native tests exercise these paths without a real server; Android
 ARM64 compilation does not establish a device test. The current app endpoints
