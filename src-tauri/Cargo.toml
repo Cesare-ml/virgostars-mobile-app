@@ -27,6 +27,8 @@ android-login-coordinator-experimental = ["android-login-https-experimental", "a
 android-account-ui-experimental = ["android-login-coordinator-experimental"]
 # Explicit test-only persistent lifecycle; no production activation.
 android-persistent-account-experimental = ["android-account-ui-experimental"]
+# Storage prototype only; does not grant Android write scopes or register IPC.
+android-write-sync-experimental = ["android-persistent-account-experimental"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
