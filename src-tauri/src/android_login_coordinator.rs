@@ -417,7 +417,13 @@ impl LoginCoordinator {
     #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn can_create_chart(&self,now:Instant) -> bool {
         self.state.lock().ok().is_some_and(|state| matches!(&*state,State::Connected(session)
-            if session.scope()==TokenScope::ReadAndChartWrite && session.remaining_seconds(now)>0))
+            if session.scope().can_write() && session.remaining_seconds(now)>0))
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn can_manage_chart(&self,now:Instant) -> bool {
+        self.state.lock().ok().is_some_and(|state| matches!(&*state,State::Connected(session)
+            if session.scope().can_manage() && session.remaining_seconds(now)>0))
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
@@ -433,6 +439,25 @@ impl LoginCoordinator {
         let chosen=pending.as_ref().unwrap_or(payload);
         enqueue_for_session(paths,keys,session,now(),chart,chosen)?;
         send_pending(paths,keys,session,transport,&chart.id,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn delete_chart<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
+        &self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,transport:&T,
+        chart:&crate::chart_archive::ChartRecordV1,baseline:&crate::chart_archive::chart_archive_sync::CreatePayload,
+        now:impl Fn()->Instant,
+    )->Result<(),&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        crate::chart_archive::chart_archive_delete::delete_for_session(paths,keys,session,transport,chart,baseline,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn keep_delete_conflict(&self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,
+        chart_id:&str,now:Instant)->Result<(),&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        crate::chart_archive::chart_archive_delete::keep_conflict_for_session(paths,keys,session,chart_id,now)
     }
 }
 fn map_refresh(error: RefreshError) -> CoordinatorError {

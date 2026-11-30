@@ -241,3 +241,41 @@ pub async fn account_create(request:Option<AccountCreateRequest>) -> AccountCrea
         AccountCreateReply{version:1,status}
     }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
 }
+
+#[derive(Deserialize)]
+#[serde(tag="operation",rename_all="snake_case",deny_unknown_fields)]
+pub enum AccountDeleteRequest {
+    Probe,
+    Delete {chart:ChartRecordV1,baseline:CreatePayload},
+    Keep {chart_id:String},
+}
+
+#[tauri::command]
+pub async fn account_delete(request:AccountDeleteRequest)->AccountCreateReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature = "android-write-sync-experimental")]
+        let status=(|| {
+            let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+            match request {
+                AccountDeleteRequest::Probe => Ok(if coordinator.can_manage_chart(Instant::now()) {"available"} else {"not_available"}),
+                AccountDeleteRequest::Delete{chart,baseline} => {
+                    let folder=no_backup_folder().map_err(|_|"archive_unavailable")?;
+                    coordinator.delete_chart(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),
+                        &AndroidHttpsTransport,&chart,&baseline,Instant::now)?;
+                    Ok("deleted")
+                }
+                AccountDeleteRequest::Keep{chart_id} => {
+                    let folder=no_backup_folder().map_err(|_|"archive_unavailable")?;
+                    coordinator.keep_delete_conflict(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&chart_id,Instant::now())?;
+                    Ok("kept")
+                }
+            }
+        })().unwrap_or_else(|error|match error {
+            "authorization"|"sync_conflict"|"sync_unconfirmed"|"not_linked"|"network"|"invalid_request"|"archive_locked"|"archive_full"|"archive_corrupt"|"archive_newer"|"archive_unavailable"=>error,
+            _=>"unavailable",
+        });
+        #[cfg(not(feature = "android-write-sync-experimental"))]
+        let status={let _=request;"not_available"};
+        AccountCreateReply{version:1,status}
+    }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
+}

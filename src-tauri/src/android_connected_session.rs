@@ -115,8 +115,7 @@ fn check<T: SessionTransport>(
     now: &impl Fn() -> Instant,
 ) -> Result<String, SessionError> {
     // Android's current isolated staging contract authorizes read only.
-    if scope != TokenScope::Read
-        && !(cfg!(feature = "android-write-sync-experimental") && scope == TokenScope::ReadAndChartWrite) {
+    if scope != TokenScope::Read && !cfg!(feature = "android-write-sync-experimental") {
         return Err(SessionError::Invalid);
     }
     if now() >= expires {
@@ -240,6 +239,16 @@ mod tests {
             client.body=bytes;
             assert!(matches!(verify(&client,grant(now),||now),Err(SessionError::Invalid)));
         }
+    }
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn management_session_requires_the_exact_server_confirmed_scope() {
+        let now=Instant::now(); let mut client=fake();
+        client.body=body("chart_sync:read chart_sync:charts:manage",PROFILE);
+        let valid=UnverifiedGrant::synthetic(TokenScope::ReadAndChartManage,now+Duration::from_secs(60));
+        assert!(verify(&client,valid,||now).is_ok());
+        let mismatched=UnverifiedGrant::synthetic(TokenScope::ReadWriteAndManage,now+Duration::from_secs(60));
+        assert!(matches!(verify(&client,mismatched,||now),Err(SessionError::Invalid)));
     }
     #[test]
     fn expiry_network_rejection_and_limits_are_safe() {

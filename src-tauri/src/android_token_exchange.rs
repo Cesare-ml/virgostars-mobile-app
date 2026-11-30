@@ -33,14 +33,20 @@ pub(crate) struct TokenResponse {
 pub(crate) enum TokenScope {
     Read,
     ReadAndChartWrite,
+    ReadAndChartManage,
+    ReadWriteAndManage,
 }
 impl TokenScope {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Read => "chart_sync:read",
             Self::ReadAndChartWrite => "chart_sync:read chart_sync:charts:write",
+            Self::ReadAndChartManage => "chart_sync:read chart_sync:charts:manage",
+            Self::ReadWriteAndManage => "chart_sync:read chart_sync:charts:write chart_sync:charts:manage",
         }
     }
+    pub(crate) fn can_write(self)->bool { matches!(self,Self::ReadAndChartWrite|Self::ReadWriteAndManage) }
+    pub(crate) fn can_manage(self)->bool { matches!(self,Self::ReadAndChartManage|Self::ReadWriteAndManage) }
 }
 
 /// This is an unverified grant, not proof of a connected account. It has no
@@ -85,6 +91,8 @@ fn allowed_scope(scope:&str,persistent:bool)->Option<TokenScope> {
     match scope {
         "chart_sync:read" => Some(TokenScope::Read),
         "chart_sync:read chart_sync:charts:write" if persistent && cfg!(feature="android-write-sync-experimental") => Some(TokenScope::ReadAndChartWrite),
+        "chart_sync:read chart_sync:charts:manage" if persistent && cfg!(feature="android-write-sync-experimental") => Some(TokenScope::ReadAndChartManage),
+        "chart_sync:read chart_sync:charts:write chart_sync:charts:manage" if persistent && cfg!(feature="android-write-sync-experimental") => Some(TokenScope::ReadWriteAndManage),
         _ => None,
     }
 }
@@ -349,8 +357,23 @@ mod tests {
         let now=Instant::now(); let bearer=format!("{}.{}.{}","A".repeat(40),"B".repeat(40),"C".repeat(40));
         let scope="chart_sync:read chart_sync:charts:write";
         assert_eq!(UnverifiedGrant::from_refresh(bearer.clone(),300,scope,now).is_ok(),cfg!(feature="android-write-sync-experimental"));
-        assert!(UnverifiedGrant::from_refresh(bearer,300,"chart_sync:read chart_sync:charts:manage",now).is_err());
+        assert_eq!(UnverifiedGrant::from_refresh(bearer.clone(),300,"chart_sync:read chart_sync:charts:manage",now).is_ok(),cfg!(feature="android-write-sync-experimental"));
+        assert_eq!(UnverifiedGrant::from_refresh(bearer.clone(),300,"chart_sync:read chart_sync:charts:write chart_sync:charts:manage",now).is_ok(),cfg!(feature="android-write-sync-experimental"));
+        assert!(UnverifiedGrant::from_refresh(bearer,300,"chart_sync:read chart_sync:notes",now).is_err());
         assert!(allowed_scope(scope,false).is_none());
+    }
+    #[test]
+    fn management_and_creation_permissions_remain_independent() {
+        assert!(TokenScope::ReadAndChartWrite.can_write());
+        assert!(!TokenScope::ReadAndChartWrite.can_manage());
+        assert!(!TokenScope::ReadAndChartManage.can_write());
+        assert!(TokenScope::ReadAndChartManage.can_manage());
+        assert!(TokenScope::ReadWriteAndManage.can_write() && TokenScope::ReadWriteAndManage.can_manage());
+        for value in ["chart_sync:read chart_sync:charts:manage", "chart_sync:read chart_sync:charts:write chart_sync:charts:manage"] {
+            assert!(allowed_scope(value,false).is_none());
+            assert_eq!(allowed_scope(value,true).is_some(),cfg!(feature="android-write-sync-experimental"));
+        }
+        assert!(allowed_scope("chart_sync:read chart_sync:charts:manage chart_sync:charts:write",true).is_none());
     }
     #[test]
     fn first_persistent_login_saves_only_a_verified_profile_and_never_overwrites() {

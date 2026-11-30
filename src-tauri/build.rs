@@ -19,6 +19,7 @@ fn main() {
             "search_offline_places",
             "account_control",
             "account_create",
+            "account_delete",
             "moment_shortcut_peek",
             "moment_shortcut_ack",
         ];
