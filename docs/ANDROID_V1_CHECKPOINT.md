@@ -310,9 +310,13 @@ future account imports. Records explicitly marked as account-owned are visible
 only to the active, unexpired native session for that profile; unscoped archive
 calls see device-local records only. The profile is not supplied by the
 WebView. Existing local charts are never assigned to the first signed-in user.
-Builds without experimental write sync reject schema 5 as newer. No runtime
-path creates or migrates an archive to schema 5 yet, and remote-only charts
-are not imported; this is groundwork rather than an activated feature.
+Builds without experimental write sync reject schema 5 as newer. An isolated
+native import primitive can now create an owned chart, its account link and
+the ownership record in one sealed transaction after validating the snapshot,
+session and exact server projection. It is idempotent and keeps unsupported
+records or unconfirmed writes out of the committed archive. It is not called
+by the app yet: no runtime path migrates an archive to schema 5 or imports
+remote-only charts. This is groundwork rather than an activated feature.
 
 For a linked chart absent from the verified snapshot, the user can explicitly
 keep the existing chart on the device and unlink it. The operation revalidates

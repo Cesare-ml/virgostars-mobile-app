@@ -206,7 +206,7 @@ const SCHEMA: &str = "CREATE TABLE saved_charts (
 /// A v5 archive is never opened by older or non-write-sync builds. This table
 /// only marks records imported from an account; existing device-local records
 /// are not silently assigned to whichever user happens to sign in first.
-#[cfg(all(test, feature = "android-write-sync-experimental"))]
+#[cfg(feature = "android-write-sync-experimental")]
 const OWNED_SCHEMA:&str="CREATE TABLE chart_account_ownership (
     chart_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_charts(id) ON DELETE CASCADE,
     profile_ref TEXT NOT NULL CHECK(length(profile_ref)=36)
