@@ -317,6 +317,9 @@ session and exact server projection. It is idempotent and keeps unsupported
 records or unconfirmed writes out of the committed archive. It is not called
 by the app yet: no runtime path migrates an archive to schema 5 or imports
 remote-only charts. This is groundwork rather than an activated feature.
+An isolated native scan can traverse the snapshot in bounded batches, advance
+past unsupported entries, and retry an interrupted or unconfirmed import from
+the previous cursor. It is not scheduled or exposed by the app yet.
 
 Account-owned rows now carry a native ownership marker into the UI. When the
 session is lost or the app backgrounds, marked archive entries and active
