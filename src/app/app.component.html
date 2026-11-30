@@ -387,6 +387,13 @@
             <p role="status">{{ locale() === 'it' ? 'Completa l’accesso nel browser e torna qui.' : 'Complete sign-in in your browser, then return here.' }}</p>
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('status')">{{ locale() === 'it' ? 'Controlla accesso' : 'Check sign-in' }}</button>
             <button class="secondary" type="button" (click)="accountAction('close')">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+          } @else if (accountState() === 'resume_available') {
+            <p>{{ locale() === 'it' ? 'Un account è collegato a questo dispositivo. Ripristina la sessione per vedere i temi online.' : 'An account is connected to this device. Restore the session to see online charts.' }}</p>
+            <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('resume')">{{ locale() === 'it' ? 'Ripristina sessione' : 'Restore session' }}</button>
+            <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('close')">{{ locale() === 'it' ? 'Disconnetti' : 'Disconnect' }}</button>
+          } @else if (accountState() === 'recovery_required') {
+            <p role="status">{{ locale() === 'it' ? 'Il rinnovo o la disconnessione non sono stati confermati. Disconnetti il dispositivo prima di collegare di nuovo l’account.' : 'The refresh or disconnect was not confirmed. Disconnect this device before connecting the account again.' }}</p>
+            <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('close')">{{ locale() === 'it' ? 'Completa disconnessione' : 'Complete disconnect' }}</button>
           } @else {
             <p>{{ locale() === 'it' ? 'I temi dell’account sono mostrati in sola lettura.' : 'Account charts are shown read-only.' }}</p>
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('sync')">{{ accountBusy() ? '…' : (locale() === 'it' ? 'Aggiorna temi' : 'Refresh charts') }}</button>

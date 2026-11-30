@@ -5,6 +5,9 @@ fn main() {
         const COMMANDS: &[&str] = &[
             "runtime_info",
             "calculate_chart",
+            "calculate_fixed_stars",
+            "previous_new_moon",
+            "synod_events",
             "ephemeris_status",
             "ephemeris_import_begin",
             "ephemeris_import_chunk",
@@ -15,6 +18,8 @@ fn main() {
             "device_preferences",
             "search_offline_places",
             "account_control",
+            "moment_shortcut_peek",
+            "moment_shortcut_ack",
         ];
         tauri_build::try_build(
             tauri_build::Attributes::new()

@@ -3,7 +3,9 @@
 use crate::android_archive::{no_backup_folder, AndroidKeyStore};
 use crate::android_chart_snapshot::ChartSummary;
 use crate::android_https_transport::AndroidHttpsTransport;
-use crate::android_login_coordinator::{CoordinatorError, LoginCoordinator, LoginStatus};
+#[cfg(not(feature = "android-persistent-account-experimental"))]
+use crate::android_login_coordinator::LoginStatus;
+use crate::android_login_coordinator::{CoordinatorError, LoginCoordinator};
 use crate::android_snapshot_cache::SnapshotCache;
 use crate::android_system_browser::AndroidSystemBrowser;
 use serde::{Deserialize, Serialize};
@@ -19,6 +21,7 @@ static ACCOUNT: OnceLock<LoginCoordinator> = OnceLock::new();
 pub enum AccountOperation {
     Status,
     Begin,
+    Resume,
     Sync,
     Close,
 }
@@ -47,6 +50,7 @@ fn safe_error(error: CoordinatorError) -> &'static str {
         CoordinatorError::Unavailable => "unavailable",
     }
 }
+#[cfg(not(feature = "android-persistent-account-experimental"))]
 fn execute(operation: AccountOperation) -> AccountReply {
     let coordinator = ACCOUNT.get_or_init(|| LoginCoordinator::new(CONSENT, CALLBACK));
     let result: Result<AccountReply, CoordinatorError> = (|| match operation {
@@ -70,10 +74,14 @@ fn execute(operation: AccountOperation) -> AccountReply {
             ))
         }
         AccountOperation::Begin => {
-            crate::android_app_link::discard_stale()?;
-            coordinator.begin(&AndroidSystemBrowser, Instant::now())?;
+            coordinator.begin_after(
+                &AndroidSystemBrowser,
+                Instant::now(),
+                crate::android_app_link::discard_stale,
+            )?;
             Ok(reply("pending", None))
         }
+        AccountOperation::Resume => Err(CoordinatorError::Unavailable),
         AccountOperation::Sync => {
             let folder = no_backup_folder().map_err(|_| CoordinatorError::Cache)?;
             let keys = AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
@@ -85,6 +93,113 @@ fn execute(operation: AccountOperation) -> AccountReply {
         AccountOperation::Close => {
             coordinator.clear_local_session()?;
             Ok(reply("idle", None))
+        }
+    })();
+    result.unwrap_or_else(|error| reply(safe_error(error), None))
+}
+
+#[cfg(feature = "android-persistent-account-experimental")]
+fn execute(operation: AccountOperation) -> AccountReply {
+    use crate::android_login_coordinator::PersistentStatus;
+    use crate::android_refresh_store::EncryptedRefreshStore;
+    use crate::android_refresh_transport::{NetworkRefresh, NetworkRevoke};
+    let coordinator = ACCOUNT.get_or_init(|| LoginCoordinator::new_persistent(CONSENT, CALLBACK));
+    let result: Result<AccountReply, CoordinatorError> = (|| {
+        let folder = no_backup_folder().map_err(|_| CoordinatorError::Cache)?;
+        let keys = AndroidKeyStore::new(&folder.join("account-refresh-key-v1"));
+        let store = EncryptedRefreshStore::new(&folder.join("account-refresh-v1"), &keys);
+        let state = || coordinator.persistent_status(&store, Instant::now());
+        let status_reply = |status: PersistentStatus| {
+            reply(
+                match status {
+                    PersistentStatus::Idle => "idle",
+                    PersistentStatus::Pending => "pending",
+                    PersistentStatus::Connected => "connected",
+                    PersistentStatus::ResumeAvailable => "resume_available",
+                    PersistentStatus::RecoveryRequired => "recovery_required",
+                },
+                None,
+            )
+        };
+        let recover = |error: CoordinatorError| -> Result<AccountReply, CoordinatorError> {
+            if state()? == PersistentStatus::RecoveryRequired {
+                Ok(status_reply(PersistentStatus::RecoveryRequired))
+            } else {
+                Err(error)
+            }
+        };
+        match operation {
+            AccountOperation::Status => {
+                let mut current = state()?;
+                if current == PersistentStatus::Pending {
+                    if let Err(error) = crate::android_app_link::process_persistent(
+                        coordinator,
+                        &store,
+                        &AndroidHttpsTransport,
+                        Instant::now,
+                    ) {
+                        return recover(error);
+                    }
+                    current = state()?;
+                }
+                Ok(status_reply(current))
+            }
+            AccountOperation::Begin => {
+                coordinator.begin_persistent_after(
+                    &AndroidSystemBrowser,
+                    &store,
+                    Instant::now(),
+                    || {
+                        store.provision_key().map_err(|_| CoordinatorError::Cache)?;
+                        crate::android_app_link::discard_stale()
+                    },
+                )?;
+                Ok(reply("pending", None))
+            }
+            AccountOperation::Resume => {
+                let transport = NetworkRefresh {
+                    transport: &AndroidHttpsTransport,
+                    now: Instant::now,
+                };
+                match coordinator.resume_persistent(&store, &transport, Instant::now) {
+                    Ok(()) => Ok(reply("connected", None)),
+                    Err(error) => recover(error),
+                }
+            }
+            AccountOperation::Sync => {
+                let cache_keys = AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
+                let cache =
+                    SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
+                match coordinator.synchronize(
+                    &AndroidHttpsTransport,
+                    &cache,
+                    &cache_keys,
+                    Instant::now,
+                ) {
+                    Ok(charts) => Ok(reply("synced", Some(charts))),
+                    Err(CoordinatorError::Authorization) => {
+                        let current = state()?;
+                        if matches!(
+                            current,
+                            PersistentStatus::ResumeAvailable | PersistentStatus::RecoveryRequired
+                        ) {
+                            Ok(status_reply(current))
+                        } else {
+                            Err(CoordinatorError::Authorization)
+                        }
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            AccountOperation::Close => {
+                let transport = NetworkRevoke {
+                    transport: &AndroidHttpsTransport,
+                };
+                match coordinator.disconnect_persistent(&store, &transport) {
+                    Ok(()) => Ok(reply("idle", None)),
+                    Err(error) => recover(error),
+                }
+            }
         }
     })();
     result.unwrap_or_else(|error| reply(safe_error(error), None))

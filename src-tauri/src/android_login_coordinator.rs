@@ -26,6 +26,14 @@ pub(crate) enum LoginStatus {
     Connected,
 }
 #[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PersistentStatus {
+    Idle,
+    Pending,
+    Connected,
+    ResumeAvailable,
+    RecoveryRequired,
+}
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CoordinatorError {
     Busy,
     InvalidCallback,
@@ -87,10 +95,49 @@ impl LoginCoordinator {
             State::DisconnectPending => LoginStatus::Idle,
         })
     }
+    /// Report durable credential state without sending a refresh request.
+    pub(crate) fn persistent_status<S: CredentialStore>(
+        &self,
+        store: &S,
+        now: Instant,
+    ) -> Result<PersistentStatus, CoordinatorError> {
+        if !self.persistent {
+            return Err(CoordinatorError::Unavailable);
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| CoordinatorError::Unavailable)?;
+        if matches!(&*state,State::Pending(attempt) if attempt.is_expired(now))
+            || matches!(&*state,State::Connected(session) if session.remaining_seconds(now)==0)
+        {
+            *state = State::Idle;
+        }
+        match &*state {
+            State::Pending(_) => Ok(PersistentStatus::Pending),
+            State::Connected(_) => Ok(PersistentStatus::Connected),
+            State::DisconnectPending => Ok(PersistentStatus::RecoveryRequired),
+            State::Idle => match store.load().map_err(|_| CoordinatorError::Cache)? {
+                None => Ok(PersistentStatus::Idle),
+                Some(value) if value.in_flight() || value.revoke_pending() => {
+                    Ok(PersistentStatus::RecoveryRequired)
+                }
+                Some(_) => Ok(PersistentStatus::ResumeAvailable),
+            },
+        }
+    }
     pub(crate) fn begin<B: SystemBrowser>(
         &self,
         browser: &B,
         now: Instant,
+    ) -> Result<(), CoordinatorError> {
+        self.begin_after(browser, now, || Ok(()))
+    }
+    pub(crate) fn begin_after<B: SystemBrowser>(
+        &self,
+        browser: &B,
+        now: Instant,
+        prepare: impl FnOnce() -> Result<(), CoordinatorError>,
     ) -> Result<(), CoordinatorError> {
         if self.persistent {
             return Err(CoordinatorError::Unavailable);
@@ -99,6 +146,10 @@ impl LoginCoordinator {
             .state
             .lock()
             .map_err(|_| CoordinatorError::Unavailable)?;
+        if !matches!(*state, State::Idle) {
+            return Err(CoordinatorError::Busy);
+        }
+        prepare()?;
         self.begin_locked(&mut state, browser, now)
     }
     fn begin_locked<B: SystemBrowser>(
@@ -127,6 +178,15 @@ impl LoginCoordinator {
         store: &S,
         now: Instant,
     ) -> Result<(), CoordinatorError> {
+        self.begin_persistent_after(browser, store, now, || Ok(()))
+    }
+    pub(crate) fn begin_persistent_after<B: SystemBrowser, S: CredentialStore>(
+        &self,
+        browser: &B,
+        store: &S,
+        now: Instant,
+        prepare: impl FnOnce() -> Result<(), CoordinatorError>,
+    ) -> Result<(), CoordinatorError> {
         if !self.persistent {
             return Err(CoordinatorError::Unavailable);
         }
@@ -140,6 +200,7 @@ impl LoginCoordinator {
         if store.load().map_err(|_| CoordinatorError::Cache)?.is_some() {
             return Err(CoordinatorError::Busy);
         }
+        prepare()?;
         store.can_store().map_err(|_| CoordinatorError::Cache)?;
         self.begin_locked(&mut state, browser, now)
     }
@@ -558,6 +619,28 @@ mod tests {
     }
 
     #[test]
+    fn busy_begin_never_discards_a_pending_callback() {
+        let coordinator = LoginCoordinator::new(CONSENT, REDIRECT);
+        let browser = Browser::new();
+        let now = Instant::now();
+        let calls = Cell::new(0);
+        coordinator
+            .begin_after(&browser, now, || {
+                calls.set(calls.get() + 1);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            coordinator.begin_after(&browser, now, || {
+                calls.set(calls.get() + 1);
+                Ok(())
+            }),
+            Err(CoordinatorError::Busy)
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(coordinator.status(now).unwrap(), LoginStatus::Pending);
+    }
+    #[test]
     fn persistent_coordinator_serializes_login_resume_and_revocation() {
         use crate::android_refresh_cycle::{
             Credential, CredentialStore, RefreshTransport, RevokeTransport, TransportFailure,
@@ -615,7 +698,21 @@ mod tests {
         store.provision_key().unwrap();
         let coordinator = LoginCoordinator::new_persistent(CONSENT, REDIRECT);
         let browser = Browser::new();
-        coordinator.begin_persistent(&browser, &store, now).unwrap();
+        let prepared = Cell::new(0);
+        coordinator
+            .begin_persistent_after(&browser, &store, now, || {
+                prepared.set(prepared.get() + 1);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            coordinator.begin_persistent_after(&browser, &store, now, || {
+                prepared.set(prepared.get() + 1);
+                Ok(())
+            }),
+            Err(CoordinatorError::Busy)
+        );
+        assert_eq!(prepared.get(), 1);
         let fields = browser.fields();
         let callback = format!(
             "{REDIRECT}?code={}&state={}",
@@ -636,14 +733,28 @@ mod tests {
         coordinator
             .accept_persistent(&callback, &store, &server, || now)
             .unwrap();
+        assert_eq!(
+            coordinator.persistent_status(&store, now).unwrap(),
+            PersistentStatus::Connected
+        );
         assert_eq!(coordinator.status(now).unwrap(), LoginStatus::Connected);
         assert_eq!(
             coordinator.clear_local_session(),
             Err(CoordinatorError::Unavailable)
         );
         assert_eq!(store.load().unwrap().unwrap().token(), "r".repeat(43));
+        assert_eq!(
+            coordinator
+                .persistent_status(&store, now + Duration::from_secs(301))
+                .unwrap(),
+            PersistentStatus::ResumeAvailable
+        );
         drop(coordinator);
         let coordinator = LoginCoordinator::new_persistent(CONSENT, REDIRECT);
+        assert_eq!(
+            coordinator.persistent_status(&store, now).unwrap(),
+            PersistentStatus::ResumeAvailable
+        );
         let remote = Remote {
             now,
             fail: Cell::new(true),
@@ -660,6 +771,10 @@ mod tests {
         assert_eq!(coordinator.status(now).unwrap(), LoginStatus::Idle);
         assert!(store.load().unwrap().unwrap().revoke_pending());
         assert_eq!(
+            coordinator.persistent_status(&store, now).unwrap(),
+            PersistentStatus::RecoveryRequired
+        );
+        assert_eq!(
             coordinator.begin_persistent(&Browser::new(), &store, now),
             Err(CoordinatorError::Busy)
         );
@@ -670,7 +785,45 @@ mod tests {
         remote.fail.set(false);
         coordinator.disconnect_persistent(&store, &remote).unwrap();
         assert!(store.load().unwrap().is_none());
+        assert_eq!(
+            coordinator.persistent_status(&store, now).unwrap(),
+            PersistentStatus::Idle
+        );
         assert_eq!(remote.revoked.get(), 2);
+    }
+    #[test]
+    fn interrupted_refresh_requires_revocation_after_process_restart() {
+        use crate::android_refresh_cycle::{
+            Credential, CredentialStore, RefreshTransport, TransportFailure,
+        };
+        use crate::android_refresh_store::EncryptedRefreshStore;
+        struct Never;
+        impl RefreshTransport for Never {
+            fn refresh_and_verify(
+                &self,
+                _: &str,
+            ) -> Result<(VerifiedSession, Credential), TransportFailure> {
+                panic!("an interrupted token must never be replayed")
+            }
+        }
+        let fixture = Fixture::new();
+        let key = FakeKeyStore::empty();
+        let store = EncryptedRefreshStore::new(&fixture.0, &key);
+        store.provision_key().unwrap();
+        let mut bytes = Credential::ready(PROFILE, "r".repeat(43)).unwrap().encode();
+        bytes[1] = 2;
+        store.store(&Credential::decode(&bytes).unwrap()).unwrap();
+        let coordinator = LoginCoordinator::new_persistent(CONSENT, REDIRECT);
+        let now = Instant::now();
+        assert_eq!(
+            coordinator.persistent_status(&store, now).unwrap(),
+            PersistentStatus::RecoveryRequired
+        );
+        assert_eq!(
+            coordinator.resume_persistent(&store, &Never, || now),
+            Err(CoordinatorError::Network)
+        );
+        assert!(store.load().unwrap().unwrap().in_flight());
     }
     #[test]
     fn disconnect_waits_for_inflight_resume_and_cannot_restore_the_session() {
@@ -763,8 +916,13 @@ mod tests {
             logout_done_tx.send(()).unwrap();
             result
         });
-        logout_started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(matches!(logout_done_rx.recv_timeout(Duration::from_millis(100)),Err(mpsc::RecvTimeoutError::Timeout)));
+        logout_started_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(
+            logout_done_rx.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
         release_tx.send(()).unwrap();
         resume.join().unwrap().unwrap();
         logout.join().unwrap().unwrap();

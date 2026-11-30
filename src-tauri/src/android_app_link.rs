@@ -24,6 +24,23 @@ pub(crate) fn process<T: TokenTransport + SessionTransport>(
     Ok(true)
 }
 
+#[cfg(feature = "android-persistent-account-experimental")]
+pub(crate) fn process_persistent<
+    S: crate::android_refresh_cycle::CredentialStore,
+    T: TokenTransport + SessionTransport,
+>(
+    coordinator: &LoginCoordinator,
+    store: &S,
+    transport: &T,
+    now: impl Fn() -> Instant,
+) -> Result<bool, CoordinatorError> {
+    let Some(callback) = take()? else {
+        return Ok(false);
+    };
+    coordinator.accept_persistent(&callback, store, transport, now)?;
+    Ok(true)
+}
+
 /// Ensure the prepared Activity is installed and discard any old callback
 /// before creating a fresh PKCE attempt.
 pub(crate) fn discard_stale() -> Result<(), CoordinatorError> {

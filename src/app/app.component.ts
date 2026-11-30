@@ -132,7 +132,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
       if(result.status==='synced' && !document.hidden) {this.accountCharts.set(result.charts);this.accountSynced.set(true);}
-      else if(result.status==='idle' || result.status==='pending') {this.accountCharts.set([]);this.accountSynced.set(false);}
+      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);}
     } finally {if(!this.destroyed && epoch===this.accountEpoch) this.accountBusy.set(false);}
   }
   accountErrorMessage(reason:AccountFailure):string {

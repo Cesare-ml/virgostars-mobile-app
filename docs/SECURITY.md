@@ -59,23 +59,23 @@ import worker and one status worker can run at a time; cancellation of an IPC
 wait does not interrupt a native operation already running. Finalization
 retains the session lock and an unconfirmed result remains uncertain.
 
-A separate opt-in native HTTPS transport exists for future account work, but is not wired into the app or its IPC. It uses a bundled certificate-root snapshot, which needs an explicit trust-store, revocation and update policy before release. The transport is blocking and must run on a native worker if integrated. See [Android v1 checkpoint](ANDROID_V1_CHECKPOINT.md).
+An opt-in native HTTPS transport is wired only into the experimental Android account command, not the default build. It uses a bundled certificate-root snapshot, which needs an explicit trust-store, revocation and update policy before release. The blocking transport runs on a native worker. See [Android v1 checkpoint](ANDROID_V1_CHECKPOINT.md).
 
 An opt-in Android test configuration connects the native coordinator, a Keystore-wrapped cache key and a minimal account IPC. The default build does not register that command. It requests read-only scope and exposes bounded chart summaries, not tokens or callback URLs, to the WebView. The coordinator rechecks the grant after downloading and prevents a session replaced during the download from writing. Local sign-out is not server revocation, which can still race with the final check. This is not complete account isolation or offline authorization. Profile-derived filenames are pseudonymous; cached chart data remain encrypted on disk.
 
 The isolated refresh-rotation candidate uses a dedicated encrypted credential
 store with a caller-supplied key. It records an in-flight marker before a
 one-use refresh request and never automatically replays an ambiguous token; it
-only accepts a replacement for the same verified profile. It is not connected
-to Android Keystore, the account coordinator, a real endpoint or IPC. Platform
-key provisioning, process lifecycle, explicit revocation and synchronization
-of login/logout remain unresolved before it can protect a real session.
+only accepts a replacement for the same verified profile. The default-off
+persistent test mode connects it to the Android Keystore, coordinator and
+fixed HTTPS endpoint. Device key lifecycle, live service verification and
+process interruption behavior remain unresolved before production.
 
 An isolated refresh adapter now reuses the existing fixed HTTPS endpoint and
 native session verifier. It only returns a read-only, profile-verified session
 and a new token; malformed or ambiguous responses leave the one-use rotation
-in flight. It is not invoked by the account command or a released build and has
-not been validated against a real service.
+in flight. It is invoked only by the opt-in persistent test mode, not a released
+build, and has not been validated against a real service.
 
 The isolated persistent-login lifecycle checks that its credential store is
 empty and available, verifies the server session and profile, then saves the
@@ -83,8 +83,7 @@ refresh credential. Key provisioning refuses an existing data or interrupted
 write when the key is missing. Disconnect durably marks revocation pending
 before an idempotent server request and only deletes authenticated local data
 after a confirmed response; a lost response blocks refresh and can be retried.
-These functions are synthetic-test candidates, not wired into the account IPC
-or Android Keystore. After an initial exchange response the client first stores
+These functions remain synthetic-test candidates. After an initial exchange response the client first stores
 the token as encrypted revocation-pending data, before verifying the session;
 verification failure or a failed final write retains that marker. If the first
 write fails, the client attempts immediate revocation. A lost token response,
@@ -94,7 +93,11 @@ An isolated coordinator serializes persistent login, restart refresh and
 disconnect, rejects a second login while a credential exists, and keeps the
 current process blocked after an uncertain disconnect. Synthetic concurrency
 tests exercise logout during refresh. The coordinator must be the only owner
-of its credential store; it is not active in the account IPC.
+of its credential store. A separate default-off Android test feature now wires
+it to the account IPC and a dedicated Keystore-wrapped key; no real account or
+device has been tested and it does not activate production. Restore is explicit,
+and an interrupted rotation requires a confirmed server disconnect before a
+new login. Its chart synchronization remains read-only.
 
 The experimental snapshot cache also rejects a response whose sequence is older
 than the last cached sequence for that verified profile; invalid civil dates or
