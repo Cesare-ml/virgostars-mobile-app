@@ -251,12 +251,17 @@ not enqueue or upgrade archives. Local tests exercise encryption, reload,
 conflict, account separation and failed staging writes, not Android lifecycle
 or power-loss behavior.
 
-The outbox has no registered command, transport or UI and the current Android
-session verifier rejects write scope. Before connecting it, validate the whole
-civil-time payload in native code and the actual server acknowledgement, provide
-a safe recovery path for rejected operations, and implement account consent,
-durable scheduling, updates, deletes and conflict resolution. The prototype is
-not production write synchronization.
+An opt-in native transport prototype can submit that persisted payload to the
+fixed HTTPS creation endpoint and recheck the same verified session before and
+after the request. Only an exact bounded success response commits the local
+link; a lost response, invalid response or failed revalidation keeps the same
+mutation for retry. Synthetic native tests exercise those outcomes; they do not
+contact a real server. The wider session scope is accepted only with the same
+experimental feature, while Android token issuance and the account coordinator
+remain read-only. No command, UI or scheduler invokes the prototype. Before
+connecting it, validate the whole civil-time payload in native code, provide a
+safe recovery path for rejected operations, and implement account consent,
+updates, deletes and conflict resolution. This is not production write sync.
 
 Before enabling the Android path:
 

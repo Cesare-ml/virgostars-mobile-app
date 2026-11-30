@@ -15,6 +15,8 @@ use std::io::{self, Read};
 use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
+#[cfg(feature = "android-write-sync-experimental")]
+use crate::chart_archive::chart_archive_sync::{CreateResponse,CreateTransport,CREATE_ENDPOINT,MAX_CREATE_RESPONSE};
 
 const MAX_FORM: usize = 2048;
 const MAX_TOKEN_RESPONSE: usize = 8192;
@@ -104,8 +106,11 @@ fn bounded_read(reader: impl Read, max: usize) -> Result<Vec<u8>, ()> {
 /// A non-200 response is returned without reading its potentially sensitive
 /// body. Success responses are bounded by both header and actual stream size.
 fn response_parts(response: Response, max: usize) -> Result<(u16, String, Vec<u8>), ()> {
+    response_parts_with_created(response, max, false)
+}
+fn response_parts_with_created(response: Response, max: usize, allow_created:bool) -> Result<(u16, String, Vec<u8>), ()> {
     let status = response.status().as_u16();
-    if status != 200 {
+    if status != 200 && !(allow_created && status == 201) {
         return Ok((status, String::new(), Vec::new()));
     }
     if response.content_length().is_some_and(|n| n > max as u64) {
@@ -119,6 +124,22 @@ fn response_parts(response: Response, max: usize) -> Result<(u16, String, Vec<u8
         .map_err(|_| ())?
         .to_owned();
     Ok((status, content_type, bounded_read(response, max)?))
+}
+
+#[cfg(feature = "android-write-sync-experimental")]
+impl CreateTransport for AndroidHttpsTransport {
+    fn post_create(&self,endpoint:&str,bearer:&str,body:&str,timeout:Duration,max_bytes:usize) -> Result<CreateResponse,()> {
+        if endpoint != CREATE_ENDPOINT || !plausible_bearer(bearer) || body.is_empty() || body.len()>4096
+            || max_bytes==0 || max_bytes>MAX_CREATE_RESPONSE { return Err(()); }
+        let text=Zeroizing::new(format!("Bearer {bearer}"));
+        let mut auth=HeaderValue::from_str(&text).map_err(|_| ())?;
+        auth.set_sensitive(true);
+        let response=client(timeout)?.post(CREATE_ENDPOINT).header(ACCEPT,"application/json")
+            .header(CONTENT_TYPE,"application/json").header(AUTHORIZATION,auth)
+            .body(Body::sized(SecretReader::new(body),body.len() as u64)).send().map_err(|_| ())?;
+        let (status,content_type,body)=response_parts_with_created(response,max_bytes,true)?;
+        Ok(CreateResponse{status,content_type,body})
+    }
 }
 
 /// Constructed by trusted native code only; no URLs or credentials are
@@ -292,6 +313,20 @@ mod tests {
                 MAX_SNAPSHOT_BYTES + 1
             )
             .is_err());
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn create_transport_rejects_untrusted_destinations_and_invalid_limits() {
+        let transport=AndroidHttpsTransport;
+        for endpoint in ["https://evil.test/chart-sync/v1/charts", "http://api.virgostars.it/chart-sync/v1/charts",
+            "https://api.virgostars.it/chart-sync/v1/charts?redirect=evil"] {
+            assert!(transport.post_create(endpoint,"synthetic.bearer.token","{}",MAX_TIMEOUT,MAX_CREATE_RESPONSE).is_err());
+        }
+        assert!(transport.post_create(CREATE_ENDPOINT,"invalid\r\nheader","{}",MAX_TIMEOUT,MAX_CREATE_RESPONSE).is_err());
+        assert!(transport.post_create(CREATE_ENDPOINT,"synthetic.bearer.token","",MAX_TIMEOUT,MAX_CREATE_RESPONSE).is_err());
+        assert!(transport.post_create(CREATE_ENDPOINT,"synthetic.bearer.token","{}",Duration::ZERO,MAX_CREATE_RESPONSE).is_err());
+        assert!(transport.post_create(CREATE_ENDPOINT,"synthetic.bearer.token","{}",MAX_TIMEOUT,MAX_CREATE_RESPONSE+1).is_err());
     }
 
     #[test]
