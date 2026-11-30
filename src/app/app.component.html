@@ -546,9 +546,9 @@
         @if (runtime() === 'ios') { <p>{{ locale() === 'it' ? 'I temi temporanei non possono essere scelti come tema iniziale.' : 'Temporary charts cannot be selected at startup.' }}</p> }
         @else if (archiveState(); as archive) {
           @if (archive.kind === 'ready') {
-            <label><input type="radio" name="startup" [checked]="startup().mode === 'natal-transits'" [disabled]="!archive.charts.length" (change)="setStartup('natal-transits', archive.charts[0]?.id ?? null)"> {{ locale() === 'it' ? 'Un tema salvato' : 'A saved chart' }}</label>
-            @if (startup().mode === 'natal-transits') { <label>{{ locale() === 'it' ? 'Tema iniziale' : 'Startup chart' }} <select [value]="startup().chartId" (change)="setStartup('natal-transits',$any($event.target).value)">@for (chart of archive.charts; track chart.id) { <option [value]="chart.id">{{ chart.name }}</option> }</select></label> }
-            @if (!archive.charts.length) { <p>{{ locale() === 'it' ? 'Salva prima un tema nell’archivio.' : 'Save a chart in the archive first.' }}</p> }
+            <label><input type="radio" name="startup" [checked]="startup().mode === 'natal-transits'" [disabled]="!deviceLocalCharts().length" (change)="setStartup('natal-transits', deviceLocalCharts()[0]?.id ?? null)"> {{ locale() === 'it' ? 'Un tema salvato' : 'A saved chart' }}</label>
+            @if (startup().mode === 'natal-transits') { <label>{{ locale() === 'it' ? 'Tema iniziale' : 'Startup chart' }} <select [value]="startup().chartId" (change)="setStartup('natal-transits',$any($event.target).value)">@for (chart of deviceLocalCharts(); track chart.id) { <option [value]="chart.id">{{ chart.name }}</option> }</select></label> }
+            @if (!deviceLocalCharts().length) { <p>{{ locale() === 'it' ? 'Salva prima un tema locale nell’archivio.' : 'Save a local chart in the archive first.' }}</p> }
           } @else { <p role="status">{{ archiveMessage(archive.kind) }}</p> }
         }
           </section>

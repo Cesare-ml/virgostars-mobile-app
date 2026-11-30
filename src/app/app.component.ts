@@ -25,7 +25,7 @@ import { calculateChart } from './native/chart-calculation';
 import type { ChartCalculationResult, HouseSystemId } from './native/chart-calculation-contract';
 import {ephemerisStatus, importEphemeris, usnoSelection, type EphemerisStatus, type ImportResult} from './native/ephemeris-import';
 import {archiveOperation} from './native/chart-archive';
-import {newChartId, validChartRecord, type ArchiveResult, type SavedChartV1, type ChartRecordV1} from './native/chart-archive-contract';
+import {newChartId, validChartRecord, hideAccountCharts, guardArchiveResponse, type ArchiveOperation, type ArchiveResult, type SavedChartV1, type ChartRecordV1} from './native/chart-archive-contract';
 import {filterArchive} from './archive-search';
 import {DEFAULT_STARTUP, type StartupPreference} from './startup-preference';
 import {readStartup, writeStartup} from './native/startup-preference';
@@ -175,7 +175,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if(operation==='sync' && (this.archiveBusy() || !this.preferencesReady() || this.startupBusy() || this.calculating() || this.overlayBusy())) return;
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
-    if(operation==='close') this.clearAccountView();
+    if(operation==='close') {this.clearOwnedArchiveView();this.clearAccountView();}
     if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
     try {
       if(operation==='sync' && this.accountState()==='connected') {
@@ -197,11 +197,11 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       const result=await accountOperation(operation);
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result.kind==='not_available') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.clearAccountView();return;}
+      if(result.kind==='not_available') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.clearOwnedArchiveView();this.clearAccountView();return;}
       if(result.kind==='failure') {
         this.accountError.set(result.reason);
         if(operation==='sync') this.clearAccountView();
-        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
+        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearOwnedArchiveView();this.clearAccountView();}
         return;
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
@@ -238,7 +238,7 @@ export class AppComponent implements OnInit, OnDestroy {
         }
         this.accountSynced.set(true);
       }
-      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
+      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearOwnedArchiveView();this.clearAccountView();}
       if(result.status==='connected' && operation!=='sync') this.scheduleAccountSync(1000);
       if(result.status==='resume_available' && (operation==='status' || operation==='sync') && !document.hidden) queueMicrotask(()=>{
         if(!this.destroyed && !document.hidden && this.accountState()==='resume_available' && !this.accountBusy()) void this.accountAction('resume');
@@ -327,13 +327,14 @@ export class AppComponent implements OnInit, OnDestroy {
     } else if(result==='kept') {
       this.setAccountConflict(id,'update',false);this.accountSynced.set(false);this.accountCharts.set([]);
       this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
+      if(this.activeArchiveId()===id) {this.activeOwnedChart=false;this.accountViewActive=false;}
       this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
       this.accountUpdateNotice.set(it?'Bozza conservata come tema locale separato. Il tema online resta disponibile nell’account.':'Draft retained as a separate local chart. The online chart remains in your account.');
     } else if(result==='not_pending') this.accountUpdateNotice.set(it?'Nessuna modifica in attesa per questo tema.':'No pending change for this chart.');
     else if(result==='sync_conflict') this.accountUpdateNotice.set(it?'È già presente un’operazione incompatibile: riprova la modifica precedente dall’archivio.':'Another operation is pending: retry the previous change from the library.');
     else if(result==='not_linked') this.accountUpdateNotice.set(it?'Questo tema non è collegato a questo account.':'This chart is not linked to this account.');
     else this.accountUpdateNotice.set(it?'Modifica non confermata: controlla l’account e usa «Riprova modifica» nell’archivio.':'Change unconfirmed: check the account and use “Retry change” in the library.');
-    const archive=await archiveOperation({operation:'list'});this.archiveState.set(archive);
+    const archive=await this.privateArchiveOperation({operation:'list'});this.archiveState.set(archive);
   }
   async retryAccountUpdate(id:string):Promise<void> {
     if(this.accountBusy() || this.archiveBusy() || !this.accountCanCreate() || this.accountState()!=='connected') return;
@@ -357,6 +358,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.pendingKeepMissing.set(null);
       if(result==='kept') {
         this.accountInboundConflicts.update(items=>items.filter(current=>current.chartId!==id));
+        if(this.activeArchiveId()===id) {this.activeOwnedChart=false;this.accountViewActive=false;}
         this.accountInboundNotice.set(this.locale()==='it'?'Tema conservato sul dispositivo e scollegato dall’account.':'Chart retained on the device and unlinked from the account.');
       } else this.accountInboundNotice.set(this.locale()==='it'?'Scelta non confermata: aggiorna l’archivio e verifica lo stato del tema.':'Choice unconfirmed: refresh the library and check the chart status.');
       await this.refreshArchive();
@@ -461,6 +463,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.accountViewActive=false;this.pauseLiveSky();this.chartResult.set(null);this.chartName.set('');
     this.chartUtc.set('');this.chartPlace=null;this.navigationBase.set(null);this.overlay.set(null);
     this.activeArchiveId.set(null);this.newChartBackup=null;this.fixedStarsSnapshot.set(null);
+    this.activeArchiveBaseline=null;this.activeOwnedChart=false;
     this.synodSnapshot.set(null);this.previousNewMoonSnapshot.set(null);
     this.pendingSkyStep.set(null);this.closeRelocation();this.relocationLatitude='';this.relocationLongitude='';
     this.relocationZone='';this.relocationLabel='';this.relocationQuery.set('');
@@ -481,13 +484,13 @@ export class AppComponent implements OnInit, OnDestroy {
         calculate:request=>{this.calculating.set(true);calculating=true;this.pauseLiveSky();return calculateChart(request);},
       });
       if(opened.kind==='cancelled') return;
-      if(opened.kind==='not_available') {this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();return;}
+      if(opened.kind==='not_available') {this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.clearOwnedArchiveView();this.clearAccountView();return;}
       if(opened.kind==='failure') {
         this.accountError.set(opened.reason);this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();
-        if(opened.reason==='authorization' || opened.reason==='denied') {this.accountState.set('idle');this.clearAccountView();}
+        if(opened.reason==='authorization' || opened.reason==='denied') {this.accountState.set('idle');this.clearOwnedArchiveView();this.clearAccountView();}
         return;
       }
-      if(opened.kind==='status') {this.accountState.set(opened.status);this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();return;}
+      if(opened.kind==='status') {this.accountState.set(opened.status);this.accountCharts.set([]);this.accountSynced.set(false);if(opened.status!=='connected') this.clearOwnedArchiveView();this.clearAccountView();return;}
       this.accountCharts.set(opened.charts);
       if(opened.kind==='ambiguous') {this.pendingAccountAmbiguity.set(opened.chart);return;}
       if(opened.kind!=='ready') {this.accountChartError.set(opened.kind);return;}
@@ -522,6 +525,23 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
   readonly archiveState=signal<ArchiveResult | null>(null);
+  private archivePrivacyEpoch=0;
+  private activeOwnedChart=false;
+  private ownedOverlayId='';
+  private async privateArchiveOperation(operation:ArchiveOperation):Promise<ArchiveResult> {
+    return guardArchiveResponse(()=>archiveOperation(operation),()=>this.archivePrivacyEpoch);
+  }
+  private clearOwnedArchiveView():void {
+    ++this.archivePrivacyEpoch;
+    const state=this.archiveState();
+    const owned=state?.kind==='ready' ? state.charts.filter(chart=>chart.accountOwned===true) : [];
+    const ids=new Set(owned.map(chart=>chart.id));
+    if(ids.size) this.archiveState.set(hideAccountCharts(state));
+    if(this.ownedOverlayId && this.archivedOverlayId()===this.ownedOverlayId) {this.archivedOverlayId.set('');this.overlay.set(null);}
+    this.ownedOverlayId='';
+    if(this.activeOwnedChart) {++this.startupGeneration;this.accountViewActive=true;this.clearAccountView();}
+    if(ids.has(this.pendingArchiveDelete() ?? '')) this.pendingArchiveDelete.set(null);
+  }
   readonly archiveBusy=signal(false);
   readonly pendingArchiveDelete=signal<string | null>(null);
   private uncertainArchiveDelete:string|null=null;
@@ -531,6 +551,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private activeArchiveBaseline:ChartRecordV1|null=null;
   readonly archiveQuery=signal('');
   readonly visibleArchive=computed(()=>{const state=this.archiveState();return state?.kind==='ready' ? filterArchive(state.charts,this.archiveQuery()) : [];});
+  readonly deviceLocalCharts=computed(()=>{const state=hideAccountCharts(this.archiveState());return state?.kind==='ready' ? state.charts : [];});
   readonly pendingArchiveUpdate=signal(false);
   readonly startup=signal<StartupPreference>(DEFAULT_STARTUP);
   readonly startupBusy=signal(false);
@@ -568,7 +589,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if(this.archiveBusy()) return;
     this.archiveBusy.set(true);
     try {
-      const response=await archiveOperation({operation:'list'});
+      const response=await this.privateArchiveOperation({operation:'list'});
       this.archiveState.set(response);
       if(response.kind==='ready') {
         const ids=[this.activeArchiveId(),this.startup().chartId,this.archivedOverlayId()].filter((id):id is string=>!!id);
@@ -584,7 +605,10 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   private forgetDeletedChart(id:string):void {
     this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
-    if(this.activeArchiveId()===id) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
+    if(this.activeArchiveId()===id) {
+      if(this.activeOwnedChart) {this.accountViewActive=true;this.clearAccountView();}
+      else {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
+    }
     if(this.startup().chartId===id) this.setStartup('sky',null);
     if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
   }
@@ -607,7 +631,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.pendingArchiveSave={signature,id};
     this.archiveBusy.set(true); this.archiveNotice.set('');
     try {
-      const response=await archiveOperation({operation:'save',chart:{id,...data}});
+      const response=await this.privateArchiveOperation({operation:'save',chart:{id,...data}});
       if(response.kind==='sync_locked' && activeBaseline && this.accountCanCreate() && this.accountState()==='connected' && !this.accountBusy()) {
         const original=activeBaseline;
         const target={id,...data};
@@ -622,7 +646,7 @@ export class AppComponent implements OnInit, OnDestroy {
           await this.showAccountUpdateResult(outcome,id);
           if(outcome==='updated') {this.pendingArchiveSave=null;
             if(this.chartResult()===result && this.chartPlace===place && this.chartUtc()===utcIso) {
-              this.activeArchiveBaseline=target;this.sessionName=name;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
+              this.activeArchiveBaseline=target;this.sessionName=name;this.accountViewActive=this.activeOwnedChart;this.navigationBase.set({utcIso,place:{...place},result});
             }
           }
         }
@@ -632,7 +656,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.archiveState.set(response);
       if(response.kind==='ready') { this.pendingArchiveSave=null;this.archiveNotice.set('saved');
         if(this.chartResult()===result && this.chartPlace===place && this.chartUtc()===utcIso) {
-          this.activeArchiveId.set(id);this.activeArchiveBaseline={id,...data};this.sessionName=name;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
+          this.activeArchiveId.set(id);this.activeArchiveBaseline={id,...data};this.sessionName=name;this.activeOwnedChart=false;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
         }
       }
     } finally { this.archiveBusy.set(false); }
@@ -659,25 +683,27 @@ export class AppComponent implements OnInit, OnDestroy {
     this.pendingElectiveSave={signature,id};
     this.archiveBusy.set(true);this.archiveNotice.set('');
     try {
-      const response=await archiveOperation({operation:'save',chart:{id,...data}});
+      const response=await this.privateArchiveOperation({operation:'save',chart:{id,...data}});
       this.archiveState.set(response);
       if(response.kind==='ready') {this.pendingElectiveSave=null;this.electiveOpen.set(false);this.archiveNotice.set('saved');}
     } finally {this.archiveBusy.set(false);}
   }
   async openArchivedChart(chart:SavedChartV1):Promise<void> {
     if(this.ephemerisBusy() || this.archiveBusy() || this.accountBusy() || this.calculating() || this.overlayBusy()) return;
+    const archive=this.archiveState();
+    if(archive?.kind!=='ready' || !archive.charts.includes(chart)) return;
     const local=instantToCivilExact(Date.parse(chart.utcIso),chart.timeZone);
     if(!local) {this.archiveState.set({kind:'invalid_request'});return;}
-    const generation=this.startupGeneration;
+    const generation=this.startupGeneration,privacyEpoch=this.archivePrivacyEpoch;
     this.archiveBusy.set(true); this.calculating.set(true); this.pauseLiveSky(); this.archiveNotice.set(''); this.archiveChartError.set(false);
     try {
       const result=await calculateChart({utcIso:chart.utcIso,latMicro:chart.latMicro,lngMicro:chart.lngMicro});
-      if(this.destroyed || generation!==this.startupGeneration) return;
+      if(this.destroyed || generation!==this.startupGeneration || privacyEpoch!==this.archivePrivacyEpoch) return;
       if(result.kind!=='ready') {this.archiveChartError.set(true);return;}
       this.calculating.set(false);
       this.restoreSessionChart({id:0,name:chart.name,utcIso:chart.utcIso,
         place:{zone:chart.timeZone,latitude:String(chart.latMicro/1e6),longitude:String(chart.lngMicro/1e6),label:chart.placeName},result,house:null});
-      this.activeArchiveId.set(chart.id);this.activeArchiveBaseline=archiveRecord(chart); this.sessionName=chart.name;
+      this.activeArchiveId.set(chart.id);this.activeArchiveBaseline=archiveRecord(chart);this.activeOwnedChart=chart.accountOwned===true;this.accountViewActive=this.activeOwnedChart;this.sessionName=chart.name;
       this.archiveNotice.set('opened');
     } finally {this.calculating.set(false);this.archiveBusy.set(false);}
   }
@@ -685,7 +711,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if(this.archiveBusy() || this.pendingArchiveDelete()!==id) return;
     this.archiveBusy.set(true);this.archiveNotice.set('');
     try {
-      const response=await archiveOperation({operation:'delete',id});this.archiveState.set(response);
+      const response=await this.privateArchiveOperation({operation:'delete',id});this.archiveState.set(response);
       if(response.kind==='ready') this.forgetDeletedChart(id);
       else if(response.kind==='outcome_unknown') this.uncertainArchiveDelete=id;
       this.pendingArchiveDelete.set(null);
@@ -1068,7 +1094,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private liveSkyGeneration = 0;
   private destroyed = false;
   private readonly onVisibilityChange = (): void => {
-    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.clearAccountView();}
+    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.clearOwnedArchiveView();this.clearAccountView();}
     else {if(this.accountState()==='pending' || this.accountState()==='connected' || this.accountState()==='resume_available') void this.accountAction('status');void this.refreshMoment();}
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);
@@ -1226,7 +1252,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.lastFailedAutosave={signature,id};
           this.archiveBusy.set(true);this.archiveNotice.set('');
           try {
-            const response=await archiveOperation({operation:'save',chart:{id,...data}});
+            const response=await this.privateArchiveOperation({operation:'save',chart:{id,...data}});
             this.archiveState.set(response);
             if(response.kind==='ready') {
               savedId=id;savedBaseline={id,...data};this.lastFailedAutosave={signature,id};this.archiveNotice.set('saved');
@@ -1453,7 +1479,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.ephemerisBusy() || this.calculating() || this.overlayBusy()) return;
     const local = instantToCivilExact(Date.parse(chart.utcIso), chart.place.zone);
     if (!local) return;
-    this.accountViewActive=false;
+    this.accountViewActive=false;this.activeOwnedChart=false;
     if(this.chartIsSky() && this.chartPlace) this.skyPlace={...this.chartPlace};
     this.pendingArchiveUpdate.set(false);this.electiveOpen.set(false);this.chartInputName=chart.name;
     this.chartName.set(chart.name);this.chartIsSky.set(false);
@@ -1527,13 +1553,14 @@ export class AppComponent implements OnInit, OnDestroy {
     if(this.overlayBusy() || this.calculating() || active?.kind!=='ready' || state?.kind!=='ready') return;
     const chart=state.charts.find(item=>item.id===id);
     if(!chart) return;
-    const generation=this.startupGeneration, mode=this.mode(), origin=this.tab();
+    const generation=this.startupGeneration, privacyEpoch=this.archivePrivacyEpoch, mode=this.mode(), origin=this.tab();
     this.overlayBusy.set(true);this.overlayError.set(false);
     try {
       const result=await calculateChart({utcIso:chart.utcIso,latMicro:chart.latMicro,lngMicro:chart.lngMicro});
-      if(this.chartResult()!==active || this.destroyed || generation!==this.startupGeneration || this.mode()!==mode || this.tab()!==origin) return;
+      if(this.chartResult()!==active || this.destroyed || generation!==this.startupGeneration || privacyEpoch!==this.archivePrivacyEpoch || this.mode()!==mode || this.tab()!==origin) return;
       if(result.kind!=='ready') {this.overlayError.set(true);return;}
       this.archivedOverlayId.set(id);
+      this.ownedOverlayId=chart.accountOwned===true ? id : '';
       this.overlay.set({chart:result.chart,provider:result.provider,utcIso:chart.utcIso,name:chart.name,sessionId:null});
     } finally {this.overlayBusy.set(false);}
   }
@@ -1597,6 +1624,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
   setStartup(mode:'sky'|'natal-transits',chartId:string|null=this.startup().chartId):void {
     if(mode==='natal-transits' && !chartId) return;
+    const archive=this.archiveState();
+    if(mode==='natal-transits' && (archive?.kind==='ready' ? !this.deviceLocalCharts().some(chart=>chart.id===chartId) :
+      this.startup().mode!==mode || this.startup().chartId!==chartId)) return;
     const value:StartupPreference={mode,chartId};this.startup.set(value);
     const version=++this.startupWriteVersion;this.startupSaving.set(true);this.startupStorageError.set(false);
     this.startupWriteQueue=this.startupWriteQueue.then(()=>writeStartup(value),()=>writeStartup(value));
@@ -1616,13 +1646,13 @@ export class AppComponent implements OnInit, OnDestroy {
       if(!current() || this.startupWriteVersion!==preferenceVersion) return;
       let chosen:SavedChartV1|undefined;
       if(preference.mode==='natal-transits' && preference.chartId) {
-        const archive=await archiveOperation({operation:'list'});
+        const archive=await this.privateArchiveOperation({operation:'list'});
         if(!current() || this.startupWriteVersion!==preferenceVersion) return;
         this.archiveState.set(archive);
         if(archive.kind!=='ready') {
           this.tab.set('archive');return;
         }
-        chosen=archive.charts.find(chart=>chart.id===preference.chartId);
+        chosen=archive.charts.find(chart=>chart.id===preference.chartId && chart.accountOwned!==true);
         if(!chosen) {this.setStartup('sky',null);this.startupChartMissing.set(true);}
       }
       const place:ChartPlace=chosen ? {zone:chosen.timeZone,latitude:String(chosen.latMicro/1e6),longitude:String(chosen.lngMicro/1e6),label:chosen.placeName}

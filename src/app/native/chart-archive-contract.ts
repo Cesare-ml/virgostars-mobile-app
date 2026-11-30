@@ -12,7 +12,7 @@ export type ChartRecordV1 = Readonly<{
   placeName: string;
 }>;
 
-export type SavedChartV1 = ChartRecordV1 & Readonly<{createdAtMs: number; updatedAtMs: number}>;
+export type SavedChartV1 = ChartRecordV1 & Readonly<{createdAtMs: number; updatedAtMs: number; accountOwned?: true}>;
 
 export type ArchiveOperation =
   | Readonly<{operation: 'list'}>
@@ -26,6 +26,17 @@ export type ArchiveFailure =
 export type ArchiveResult =
   | Readonly<{kind: 'ready'; charts: readonly SavedChartV1[]; legacyPresent: boolean}>
   | Readonly<{kind: ArchiveFailure}>;
+
+/** Drop account-bound data before the next account or a locked session can render it. */
+export function hideAccountCharts(archive:ArchiveResult|null):ArchiveResult|null {
+  if(archive?.kind!=='ready') return archive;
+  return {...archive,charts:archive.charts.filter(chart=>chart.accountOwned!==true)};
+}
+/** A reply captured under an earlier account must not repopulate the UI. */
+export async function guardArchiveResponse(read:()=>Promise<ArchiveResult>,epoch:()=>number):Promise<ArchiveResult> {
+  const before=epoch();const result=await read();
+  return epoch()===before ? result : {kind:'unavailable'};
+}
 
 type WireRequest = {protocolVersion: 1; operation: string; chart?: ChartRecordV1; id?: string};
 
@@ -105,13 +116,15 @@ function decodeSavedChart(raw: unknown, seen: Set<string>): SavedChartV1 {
   };
   const createdAtMs = field(raw, 'createdAtMs');
   const updatedAtMs = field(raw, 'updatedAtMs');
+  const owned = Object.hasOwn(raw, 'accountOwned') ? field(raw, 'accountOwned') : false;
   if (!validChartRecord(chart) || seen.has(chart.id) ||
+      (owned !== false && owned !== true) ||
       typeof createdAtMs !== 'number' || !Number.isSafeInteger(createdAtMs) || createdAtMs < 0 ||
       typeof updatedAtMs !== 'number' || !Number.isSafeInteger(updatedAtMs) || updatedAtMs < createdAtMs) {
     throw new Error(PROTOCOL_ERROR);
   }
   seen.add(chart.id);
-  return Object.freeze({...chart, createdAtMs, updatedAtMs});
+  return Object.freeze(owned ? {...chart, createdAtMs, updatedAtMs, accountOwned: true as const} : {...chart, createdAtMs, updatedAtMs});
 }
 
 type DecodedArchive =

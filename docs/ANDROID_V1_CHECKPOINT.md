@@ -318,6 +318,14 @@ records or unconfirmed writes out of the committed archive. It is not called
 by the app yet: no runtime path migrates an archive to schema 5 or imports
 remote-only charts. This is groundwork rather than an activated feature.
 
+Account-owned rows now carry a native ownership marker into the UI. When the
+session is lost or the app backgrounds, marked archive entries and active
+account-owned views are removed; late archive responses cannot restore a
+previous account's entries. Account-owned charts are excluded from startup
+preferences. A new-chart form cloned from account data and unsaved form edits
+still need a durable, privacy-safe lifecycle before automatic import can be
+enabled. These checks are locally tested; device account switching is not.
+
 For a linked chart absent from the verified snapshot, the user can explicitly
 keep the existing chart on the device and unlink it. The operation revalidates
 the session, profile, snapshot, link and local record, and refuses to discard

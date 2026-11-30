@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-  decodeArchiveResponse, newChartId, requestArchive, validChartRecord,
+  decodeArchiveResponse, hideAccountCharts, guardArchiveResponse, newChartId, requestArchive, validChartRecord,
 } from '../src/app/native/chart-archive-contract.ts';
 
 const ID_A = '11111111-1111-4111-8111-111111111111';
@@ -35,6 +35,33 @@ test('a native list is copied into detached frozen records', () => {
   assert.deepEqual(decodeArchiveResponse({protocolVersion: 1, status: 'ok', charts: [], legacyPresent: false}).charts, []);
   assert.equal(decoded.legacyPresent, false);
   assert.equal(decodeArchiveResponse({...okResponse(), legacyPresent: true}).legacyPresent, true);
+});
+
+test('only explicit boolean ownership from native is preserved',()=>{
+  const raw=okResponse();raw.charts[0].accountOwned=true;
+  const decoded=decodeArchiveResponse(raw);
+  assert.equal(decoded.charts[0].accountOwned,true);assert.equal(decoded.charts[1].accountOwned,undefined);
+  raw.charts[0].accountOwned='true';
+  assert.throws(()=>decodeArchiveResponse(raw),{message:'Invalid chart archive protocol'});
+});
+
+test('hiding account-owned charts retains the device-local library',()=>{
+  const raw=okResponse();raw.charts[0].accountOwned=true;
+  const decoded=decodeArchiveResponse(raw);
+  const original={kind:'ready',charts:decoded.charts,legacyPresent:false};
+  const result=hideAccountCharts(original);
+  assert.deepEqual(result.charts.map(chart=>chart.id),[ID_B]);
+  assert.equal(original.charts.length,2);
+});
+
+test('a late archive response cannot restore data from the previous account',async()=>{
+  let epoch=0,resolve;
+  const pending=guardArchiveResponse(()=>new Promise(r=>resolve=r),()=>epoch);
+  epoch++;
+  resolve({kind:'ready',charts:[saved(ID_A,'Owned')],legacyPresent:false});
+  assert.deepEqual(await pending,{kind:'unavailable'});
+  assert.deepEqual(await guardArchiveResponse(async()=>({kind:'ready',charts:[],legacyPresent:false}),()=>epoch),
+    {kind:'ready',charts:[],legacyPresent:false});
 });
 
 test('every archive failure state is passed through without details', () => {
