@@ -1,7 +1,8 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
-import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile} from './native/account';
+import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile,accountApplySnapshot} from './native/account';
 import type {AccountUpdateStatus} from './native/account-update-contract';
+import type {InboundConflict} from './native/account-inbound-contract';
 import {planAccountChartCreate} from './astro/account-chart-create';
 import type {AccountChart, AccountFailure, AccountOperation, AccountStatus} from './native/account-contract';
 import { countryLabel, placeLabel, type Place } from './astro/place-search';
@@ -123,6 +124,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly accountCreateNotice=signal('');
   readonly accountUpdateNotice=signal('');
   readonly accountSyncNotice=signal('');
+  readonly accountInboundNotice=signal('');
+  readonly accountInboundConflicts=signal<readonly InboundConflict[]>([]);
   readonly accountUpdateConflict=signal<string|null>(null);
   readonly pendingAccountDelete=signal<string|null>(null);
   readonly accountDeleteConflict=signal<string|null>(null);
@@ -159,14 +162,14 @@ export class AppComponent implements OnInit, OnDestroy {
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') this.clearAccountView();
-    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');}
+    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
     try {
       if(operation==='sync' && this.accountState()==='connected') {
         const reconciliation=await accountReconcile();
         if(this.destroyed || epoch!==this.accountEpoch) return;
         if(reconciliation.kind==='ready') {
           const report=reconciliation.report,it=this.locale()==='it';
-          this.accountNextDelay=report.interrupted ? 60_000 : report.pending ? 5_000 : 300_000;
+          this.accountNextDelay=report.interrupted ? 60_000 : report.pending ? 45_000 : 300_000;
           const update=report.conflicts.find(item=>item.kind==='update'),deletion=report.conflicts.find(item=>item.kind==='delete');
           if(update) this.accountUpdateConflict.set(update.chartId);
           if(deletion) this.accountDeleteConflict.set(deletion.chartId);
@@ -184,7 +187,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if(result.kind==='failure') {
         this.accountError.set(result.reason);
         if(operation==='sync') this.clearAccountView();
-        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();}
+        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
         return;
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
@@ -194,10 +197,33 @@ export class AppComponent implements OnInit, OnDestroy {
         this.accountCanCreate.set(available==='available');
         this.accountCanManage.set(manage==='available');
       } else {this.accountCanCreate.set(false);this.accountCanManage.set(false);}
-      if(result.status==='synced' && !document.hidden) {this.accountCharts.set(result.charts);this.accountSynced.set(true);}
-      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();}
+      if(result.status==='synced' && !document.hidden) {
+        this.accountCharts.set(result.charts);
+        const inbound=await accountApplySnapshot();
+        if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+        if(inbound.kind==='ready') {
+          const report=inbound.report,remaining=new Map(this.accountInboundConflicts().map(item=>[item.chartId,item]));
+          for(const id of report.verified) remaining.delete(id);
+          for(const item of report.unresolved) remaining.set(item.chartId,item);
+          this.accountInboundConflicts.set([...remaining.values()]);
+          if(report.interrupted) {this.accountNextDelay=60_000;this.accountInboundNotice.set(this.locale()==='it'?'Controllo dei temi online interrotto: verrà riprovato.':'Online chart verification was interrupted and will retry.');}
+          else if(report.unresolved.length || report.unresolvedTruncated || remaining.size) this.accountInboundNotice.set(this.locale()==='it'?'Alcuni temi richiedono un confronto: le copie locali sono conservate.':'Some charts need comparison; local copies are retained.');
+          else if(report.blocked) this.accountInboundNotice.set(this.locale()==='it'?'Il confronto dei temi collegati richiede il permesso di scrittura.':'Linked-chart verification needs write permission.');
+          else this.accountInboundNotice.set('');
+          if(report.more && !report.interrupted && this.accountNextDelay!==60_000) this.accountNextDelay=45_000;
+          if(report.updated) await this.refreshArchive();
+          if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+        } else if(inbound.kind!=='not_available') {
+          this.accountNextDelay=60_000;this.accountInboundNotice.set(this.locale()==='it'?'Impossibile verificare le modifiche online.':'Unable to verify online changes.');
+          // A lost IPC response may follow a completed local commit.
+          await this.refreshArchive();
+          if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+        }
+        this.accountSynced.set(true);
+      }
+      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
       if(result.status==='connected' && operation!=='sync') this.scheduleAccountSync(1000);
-      if(result.status==='resume_available' && operation==='status' && !document.hidden) queueMicrotask(()=>{
+      if(result.status==='resume_available' && (operation==='status' || operation==='sync') && !document.hidden) queueMicrotask(()=>{
         if(!this.destroyed && !document.hidden && this.accountState()==='resume_available' && !this.accountBusy()) void this.accountAction('resume');
       });
     } finally {if(!this.destroyed && epoch===this.accountEpoch) this.accountBusy.set(false);}
@@ -283,6 +309,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.accountUpdateNotice.set(it?'La versione online è cambiata. La bozza resta conservata: puoi mantenerla come tema locale separato.':'The online version changed. Your draft is retained: you can keep it as a separate local chart.');
     } else if(result==='kept') {
       this.accountUpdateConflict.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+      this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
       this.accountUpdateNotice.set(it?'Bozza conservata come tema locale separato. Il tema online resta disponibile nell’account.':'Draft retained as a separate local chart. The online chart remains in your account.');
     } else if(result==='not_pending') this.accountUpdateNotice.set(it?'Nessuna modifica in attesa per questo tema.':'No pending change for this chart.');
     else if(result==='sync_conflict') this.accountUpdateNotice.set(it?'È già presente un’operazione incompatibile: riprova la modifica precedente dall’archivio.':'Another operation is pending: retry the previous change from the library.');
@@ -295,6 +322,10 @@ export class AppComponent implements OnInit, OnDestroy {
     this.accountBusy.set(true);this.accountUpdateNotice.set('');
     try {await this.showAccountUpdateResult(await accountUpdate({operation:'retry',chart_id:id}),id);}
     finally {this.accountBusy.set(false);this.wakeAccountSync();}
+  }
+  inboundConflict(id:string):InboundConflict|undefined {return this.accountInboundConflicts().find(item=>item.chartId===id);}
+  inboundRemote(id:string):AccountChart|undefined {
+    const conflict=this.inboundConflict(id);return conflict && this.accountSynced()?this.accountCharts().find(item=>item.id===conflict.remoteId):undefined;
   }
   async keepAccountUpdateConflict(id:string):Promise<void> {
     if(this.accountBusy() || this.archiveBusy() || this.accountUpdateConflict()!==id) return;
@@ -428,6 +459,7 @@ export class AppComponent implements OnInit, OnDestroy {
     finally { this.archiveBusy.set(false); }
   }
   private forgetDeletedChart(id:string):void {
+    this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
     if(this.activeArchiveId()===id) this.activeArchiveId.set(null);
     if(this.startup().chartId===id) this.setStartup('sky',null);
     if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}

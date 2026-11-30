@@ -430,6 +430,7 @@
         @if (archiveBusy()) { <p role="status">{{ locale() === 'it' ? 'Archivio in uso…' : 'Working with archive…' }}</p> }
         @if (accountCreateNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (accountSyncNotice(); as notice) { <p role="status">{{ notice }}</p> }
+        @if (accountInboundNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (accountUpdateNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (accountDeleteNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (archiveChartError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile ricalcolare il tema: verifica i dati effemeridi.' : 'Unable to recalculate the chart: check the ephemeris data.' }}</p> }
@@ -440,6 +441,10 @@
             @if (archive.charts.length && !visibleArchive().length) { <p>{{ locale() === 'it' ? 'Nessun tema corrispondente.' : 'No matching charts.' }}</p> }
             @for (chart of visibleArchive(); track chart.id) {
               <div class="session-row"><div><strong>{{ chart.name || (locale() === 'it' ? 'Tema senza nome' : 'Untitled chart') }}</strong><small>{{ chart.utcIso }} · {{ chart.timeZone }} @if (chart.placeName) { · {{ chart.placeName }} }</small></div>
+                @if (inboundConflict(chart.id); as conflict) {
+                  <p role="status">{{ conflict.reason === 'missing' ? (locale() === 'it' ? 'Tema non trovato online: la copia locale è conservata.' : 'Online chart not found: the local copy is retained.') : (locale() === 'it' ? 'Il tema online richiede un confronto: la copia locale è conservata.' : 'The online chart needs comparison: the local copy is retained.') }}</p>
+                  @if (inboundRemote(chart.id); as remote) { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="openAccountChart(remote)">{{ locale() === 'it' ? 'Apri versione online' : 'Open online version' }}</button> }
+                }
                 <div class="session-actions"><button class="secondary" type="button" [disabled]="archiveBusy() || calculating() || overlayBusy()" (click)="openArchivedChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button>
                 @if (accountCanCreate() && accountState() === 'connected') {
                   @if (accountUpdateConflict() === chart.id) {

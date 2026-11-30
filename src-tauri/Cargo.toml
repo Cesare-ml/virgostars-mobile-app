@@ -28,7 +28,7 @@ android-account-ui-experimental = ["android-login-coordinator-experimental"]
 # Explicit test-only persistent lifecycle; no production activation.
 android-persistent-account-experimental = ["android-account-ui-experimental"]
 # Storage prototype only; does not grant Android write scopes or register IPC.
-android-write-sync-experimental = ["android-persistent-account-experimental"]
+android-write-sync-experimental = ["android-persistent-account-experimental", "dep:jiff"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -53,6 +53,7 @@ url = { version = "=2.5.8", optional = true }
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "rustls-no-provider"], optional = true }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 webpki-root-certs = { version = "=1.0.12", optional = true }
+jiff = { version = "=0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "=0.21.1", optional = true }

@@ -56,6 +56,8 @@ enum State {
 /// an Android-verified App Link must be configured independently before use.
 pub(crate) struct LoginCoordinator {
     state: Mutex<State>,
+    #[cfg(feature = "android-write-sync-experimental")]
+    inbound_cursor: Mutex<Option<(String,String)>>,
     consent: String,
     redirect: String,
     persistent: bool,
@@ -64,6 +66,8 @@ impl LoginCoordinator {
     pub(crate) fn new(consent: &str, redirect: &str) -> Self {
         Self {
             state: Mutex::new(State::Idle),
+            #[cfg(feature = "android-write-sync-experimental")]
+            inbound_cursor: Mutex::new(None),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
             persistent: false,
@@ -73,6 +77,8 @@ impl LoginCoordinator {
     pub(crate) fn new_persistent(consent: &str, redirect: &str) -> Self {
         Self {
             state: Mutex::new(State::Idle),
+            #[cfg(feature = "android-write-sync-experimental")]
+            inbound_cursor: Mutex::new(None),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
             persistent: true,
@@ -492,6 +498,22 @@ impl LoginCoordinator {
         let state=self.state.lock().map_err(|_|"unavailable")?;
         let State::Connected(session)=&*state else{return Err("authorization");};
         crate::chart_archive::chart_archive_reconcile::run(paths,keys,session,transport,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn reconcile_cached_snapshot<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
+        &self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,cache:&SnapshotCache,cache_keys:&dyn KeyStore,
+        transport:&T,now:impl Fn()->Instant)->Result<crate::chart_archive::chart_archive_inbound::InboundReport,&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+        let (_,snapshot)=cache.prepare(session,cache_keys,now()).map_err(|_|"unavailable")?;
+        let snapshot=snapshot.ok_or("unavailable")?;
+        let mut cursor=self.inbound_cursor.lock().map_err(|_|"unavailable")?;
+        let after=cursor.as_ref().and_then(|(profile,id)|if profile==session.profile_ref(){Some(id.as_str())}else{None});
+        let pass=crate::chart_archive::chart_archive_inbound::run(paths,archive_keys,session,&snapshot,transport,after,now)?;
+        *cursor=pass.next.map(|id|(session.profile_ref().to_owned(),id));
+        Ok(pass.report)
     }
 }
 fn map_refresh(error: RefreshError) -> CoordinatorError {

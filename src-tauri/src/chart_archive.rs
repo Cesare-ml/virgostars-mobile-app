@@ -64,6 +64,10 @@ pub(crate) mod chart_archive_update;
 #[path = "chart_archive_reconcile.rs"]
 #[allow(dead_code)]
 pub(crate) mod chart_archive_reconcile;
+#[cfg(feature = "android-write-sync-experimental")]
+#[path = "chart_archive_inbound.rs"]
+#[allow(dead_code)]
+pub(crate) mod chart_archive_inbound;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

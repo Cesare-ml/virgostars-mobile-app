@@ -293,6 +293,17 @@ not replayed: the existing recovery-required state remains authoritative.
 Unprepared offline deletions, importing remote-only charts, complete inbound
 reconciliation and field-level conflict merging are not provided by this pass.
 
+A separate opt-in inbound pass examines existing account links against the
+verified, profile-bound snapshot. Before applying a projected remote change it
+rechecks the exact representable fields against the server, including civil
+time and coordinate precision. A bounded native time-zone database refuses
+ambiguous or nonexistent civil times; a mismatch with the server also fails
+closed. Local queued operations block inbound replacement. Missing remote charts
+remain local and are flagged for comparison: snapshot absence or a generic 404
+is not treated as an authenticated deletion. The scan is bounded and advances
+across passes. It neither imports remote-only charts nor supplies a complete
+conflict resolution workflow or account-isolated offline storage.
+
 Synthetic native tests exercise these paths without a real server; Android
 ARM64 compilation does not establish a device test. The current app endpoints
 are fixed to the public VirgoStars service while Android server writes remain

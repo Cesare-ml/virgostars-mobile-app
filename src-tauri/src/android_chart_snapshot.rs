@@ -113,6 +113,21 @@ pub(crate) struct ChartSummary {
     latitude_microdegrees: Option<i32>,
     longitude_microdegrees: Option<i32>,
 }
+/// Native-only fields from an authenticated full snapshot. This is not a
+/// promise that the server data can be represented losslessly in the archive.
+#[cfg(feature="android-write-sync-experimental")]
+pub(crate) struct RemoteChart {
+    pub(crate) id:String,
+    pub(crate) name:String,
+    pub(crate) local_date:String,
+    pub(crate) local_time:Option<String>,
+    pub(crate) time_zone:Option<String>,
+    pub(crate) place_mode:String,
+    pub(crate) place_name:String,
+    pub(crate) latitude:Option<i32>,
+    pub(crate) longitude:Option<i32>,
+    pub(crate) revision:u64,
+}
 impl VerifiedSnapshot {
     pub(crate) fn profile_ref(&self) -> &str {
         &self.profile_ref
@@ -121,6 +136,15 @@ impl VerifiedSnapshot {
         &self.bytes
     }
     pub(crate) fn change_seq(&self) -> i64 { self.change_seq }
+    #[cfg(feature="android-write-sync-experimental")]
+    pub(crate) fn remote_charts(&self)->Result<Vec<RemoteChart>,SnapshotError> {
+        let payload:Snapshot=serde_json::from_slice(&self.bytes).map_err(|_|SnapshotError::Invalid)?;
+        if !valid_snapshot(&payload,&self.profile_ref) {return Err(SnapshotError::Invalid);}
+        Ok(payload.charts.into_iter().map(|chart|RemoteChart{id:chart.sync_id,name:chart.name,
+            local_date:chart.birth.local_date,local_time:chart.birth.local_time,time_zone:chart.birth.time_zone_iana,
+            place_mode:chart.place.mode,place_name:chart.place.label,latitude:chart.place.latitude_microdegrees,
+            longitude:chart.place.longitude_microdegrees,revision:chart.revision}).collect())
+    }
     pub(crate) fn summaries(&self) -> Result<Vec<ChartSummary>, SnapshotError> {
         let payload: Snapshot =
             serde_json::from_slice(&self.bytes).map_err(|_| SnapshotError::Invalid)?;
