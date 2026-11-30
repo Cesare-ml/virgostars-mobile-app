@@ -110,6 +110,8 @@ pub(crate) struct ChartSummary {
     local_time: Option<String>,
     time_zone: Option<String>,
     place_name: String,
+    latitude_microdegrees: Option<i32>,
+    longitude_microdegrees: Option<i32>,
 }
 impl VerifiedSnapshot {
     pub(crate) fn profile_ref(&self) -> &str {
@@ -135,6 +137,8 @@ impl VerifiedSnapshot {
                 local_time: chart.birth.local_time,
                 time_zone: chart.birth.time_zone_iana,
                 place_name: chart.place.label,
+                latitude_microdegrees: if chart.place.mode == "unknown" { None } else { chart.place.latitude_microdegrees },
+                longitude_microdegrees: if chart.place.mode == "unknown" { None } else { chart.place.longitude_microdegrees },
             })
             .collect())
     }
@@ -385,6 +389,8 @@ mod tests {
         assert_eq!(summaries[0]["localDate"], "2000-01-01");
         assert!(summaries[0]["localTime"].is_null());
         assert!(summaries[0]["timeZone"].is_null());
+        assert!(summaries[0]["latitudeMicrodegrees"].is_null());
+        assert!(summaries[0]["longitudeMicrodegrees"].is_null());
         assert!(summaries[0].get("notes").is_none());
         let mut wrong = value.clone();
         wrong["cursor"]["epoch"] = "cccccccc-cccc-4ccc-8ccc-cccccccccccc".into();
@@ -392,6 +398,28 @@ mod tests {
             fetch(&fake(&wrong), &session(now), || now),
             Err(SnapshotError::Invalid)
         ));
+    }
+    #[test]
+    fn summary_exposes_only_validated_location_and_known_civil_time() {
+        let mut value=sample();
+        value["charts"][0]["birth"]["localTime"]="12:34:56".into();
+        value["charts"][0]["birth"]["timeUnknown"]=false.into();
+        value["charts"][0]["birth"]["timeZoneIana"]="Europe/Rome".into();
+        value["charts"][0]["place"]["mode"]="manual".into();
+        value["charts"][0]["place"]["latitudeMicrodegrees"]=41893000.into();
+        value["charts"][0]["place"]["longitudeMicrodegrees"]=12483000.into();
+        let now=Instant::now();
+        let snapshot=fetch(&fake(&value),&session(now),||now).unwrap_or_else(|_|panic!("valid snapshot rejected"));
+        let summary=serde_json::to_value(snapshot.summaries().unwrap()).unwrap();
+        assert_eq!(summary[0]["localTime"],"12:34:56");
+        assert_eq!(summary[0]["latitudeMicrodegrees"],41893000);
+        assert_eq!(summary[0]["longitudeMicrodegrees"],12483000);
+        assert!(summary[0].get("notes").is_none());
+        value["charts"][0]["place"]["mode"]="unknown".into();
+        let snapshot=fetch(&fake(&value),&session(now),||now).unwrap_or_else(|_|panic!("valid snapshot rejected"));
+        let summary=serde_json::to_value(snapshot.summaries().unwrap()).unwrap();
+        assert!(summary[0]["latitudeMicrodegrees"].is_null());
+        assert!(summary[0]["longitudeMicrodegrees"].is_null());
     }
     #[test]
     fn rejects_duplicates_missing_fields_unsupported_notes_and_bad_bounds() {

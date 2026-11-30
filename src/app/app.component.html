@@ -398,9 +398,19 @@
             <p>{{ locale() === 'it' ? 'I temi dell’account sono mostrati in sola lettura.' : 'Account charts are shown read-only.' }}</p>
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('sync')">{{ accountBusy() ? '…' : (locale() === 'it' ? 'Aggiorna temi' : 'Refresh charts') }}</button>
             <button class="secondary" type="button" (click)="accountAction('close')">{{ locale() === 'it' ? 'Chiudi sessione su questo dispositivo' : 'Close session on this device' }}</button>
+            @if (accountChartError(); as error) { <p role="alert">{{ accountChartErrorMessage(error) }}</p> }
             @if (accountSynced() && !accountCharts().length) { <p>{{ locale() === 'it' ? 'Nessun tema nell’account.' : 'No charts in this account.' }}</p> }
             @for (chart of accountCharts(); track chart.id) {
-              <div class="session-row"><div><strong>{{ chart.name }}</strong><small>{{ chart.localDate }} · {{ chart.localTime ?? (locale() === 'it' ? 'Ora sconosciuta' : 'Unknown time') }} @if (chart.timeZone) { · {{ chart.timeZone }} } @if (chart.placeName) { · {{ chart.placeName }} }</small></div></div>
+              <div class="session-row"><div><strong>{{ chart.name }}</strong><small>{{ chart.localDate }} · {{ chart.localTime ?? (locale() === 'it' ? 'Ora sconosciuta' : 'Unknown time') }} @if (chart.timeZone) { · {{ chart.timeZone }} } @if (chart.placeName) { · {{ chart.placeName }} }</small></div>
+                <div class="session-actions"><button class="secondary" type="button" [disabled]="accountBusy() || calculating() || overlayBusy() || archiveBusy()" (click)="openAccountChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button></div></div>
+              @if (pendingAccountAmbiguity()?.id === chart.id) {
+                <div role="group" [attr.aria-label]="locale() === 'it' ? 'Scegli l’occorrenza dell’ora' : 'Choose the time occurrence'">
+                  <p>{{ locale() === 'it' ? 'Quest’ora locale si è verificata due volte. Quale occorrenza vuoi usare?' : 'This local time occurred twice. Which occurrence should be used?' }}</p>
+                  <button class="secondary" type="button" [disabled]="accountBusy()" (click)="openAccountChart(chart,'earlier')">{{ locale() === 'it' ? 'Prima occorrenza' : 'First occurrence' }}</button>
+                  <button class="secondary" type="button" [disabled]="accountBusy()" (click)="openAccountChart(chart,'later')">{{ locale() === 'it' ? 'Seconda occorrenza' : 'Second occurrence' }}</button>
+                  <button class="secondary" type="button" (click)="pendingAccountAmbiguity.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+                </div>
+              }
             }
           }
         </section>
