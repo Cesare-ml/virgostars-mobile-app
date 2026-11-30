@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="moment_shortcut_label">Tema del momento</string>
+    <string name="moment_shortcut_error">Impossibile registrare il momento. Apri VirgoStars e riprova.</string>
+</resources>

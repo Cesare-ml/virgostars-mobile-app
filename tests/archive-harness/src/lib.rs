@@ -3,6 +3,8 @@
 // #[tauri::command]; no Tauri runtime, native key store or IPC is present.
 #[path = "../../../src-tauri/src/chart_calculation.rs"]
 mod chart_calculation;
+#[path = "../../../src-tauri/src/moment_shortcut.rs"]
+mod moment_shortcut;
 #[path = "../../../src-tauri/src/archive_keys.rs"]
 mod archive_keys;
 #[path = "../../../src-tauri/src/archive_vault.rs"]
