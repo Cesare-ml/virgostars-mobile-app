@@ -22,6 +22,7 @@ fn main() {
             "account_delete",
             "account_update",
             "account_reconcile",
+            "account_apply_snapshot",
             "moment_shortcut_peek",
             "moment_shortcut_ack",
         ];

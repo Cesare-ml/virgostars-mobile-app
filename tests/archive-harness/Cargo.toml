@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [features]
-android-write-sync-experimental = []
+android-write-sync-experimental = ["dep:jiff"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -21,4 +21,5 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 webpki-root-certs = "=1.0.12"
 getrandom = "=0.3.4"
 serde_json = "1"
+jiff = { version = "=0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 tauri = { path = "tauri-stub" }

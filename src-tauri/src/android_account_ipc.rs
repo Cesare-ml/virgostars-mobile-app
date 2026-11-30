@@ -357,3 +357,34 @@ pub async fn account_reconcile()->AccountReconcileReply {
         {AccountReconcileReply{version:1,status:"not_available",report:None}}
     }).await.unwrap_or(AccountReconcileReply{version:1,status:"unavailable",report:None})
 }
+
+#[derive(Serialize)]
+pub struct AccountInboundReply {
+    version:u8,status:&'static str,
+    #[cfg(feature="android-write-sync-experimental")]
+    report:Option<crate::chart_archive::chart_archive_inbound::InboundReport>,
+    #[cfg(not(feature="android-write-sync-experimental"))]
+    report:Option<()>,
+}
+#[tauri::command]
+pub async fn account_apply_snapshot()->AccountInboundReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        {
+            let result=(|| {
+                let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+                let folder=no_backup_folder().map_err(|_|"unavailable")?;
+                let cache_keys=AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
+                let cache=SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
+                coordinator.reconcile_cached_snapshot(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,&AndroidHttpsTransport,Instant::now)
+            })();
+            match result {
+                Ok(report)=>AccountInboundReply{version:1,status:"ok",report:Some(report)},
+                Err("authorization")=>AccountInboundReply{version:1,status:"authorization",report:None},
+                Err(_)=>AccountInboundReply{version:1,status:"unavailable",report:None},
+            }
+        }
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        {AccountInboundReply{version:1,status:"not_available",report:None}}
+    }).await.unwrap_or(AccountInboundReply{version:1,status:"unavailable",report:None})
+}
