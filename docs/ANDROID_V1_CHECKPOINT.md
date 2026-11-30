@@ -238,6 +238,26 @@ the server remains the authority on validity and Android writes remain disabled.
 Its payload and mutation ID must be stored atomically before any future retry,
 and the server's time-zone database may still differ from the device's.
 
+An additional default-off native create-outbox prototype stores the original
+payload and mutation ID in the same encrypted SQLite archive as the local chart.
+It checks the selected chart has not changed, binds pending entries to the
+verified account profile, and atomically replaces a confirmed pending creation
+with a remote link. Retry and acknowledgement replay use the same identifiers;
+other profiles cannot read or acknowledge the entry. During this prototype,
+pending and linked charts cannot be edited or deleted locally because update
+and deletion sync are not implemented. A first enqueue upgrades the sealed
+archive from schema 1 to 2; older app versions refuse schema 2. Normal builds do
+not enqueue or upgrade archives. Local tests exercise encryption, reload,
+conflict, account separation and failed staging writes, not Android lifecycle
+or power-loss behavior.
+
+The outbox has no registered command, transport or UI and the current Android
+session verifier rejects write scope. Before connecting it, validate the whole
+civil-time payload in native code and the actual server acknowledgement, provide
+a safe recovery path for rejected operations, and implement account consent,
+durable scheduling, updates, deletes and conflict resolution. The prototype is
+not production write synchronization.
+
 Before enabling the Android path:
 
 1. Define the exact HTTPS App Link, Android package and release/debug signing
