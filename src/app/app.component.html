@@ -454,7 +454,7 @@
                 }
                 <div class="session-actions"><button class="secondary" type="button" [disabled]="archiveBusy() || accountBusy() || calculating() || overlayBusy()" (click)="openArchivedChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button>
                 @if (accountCanCreate() && accountState() === 'connected') {
-                  @if (accountUpdateConflict() === chart.id) {
+                  @if (hasAccountConflict(chart.id, 'update')) {
                     @if (accountConflictReview(); as review) {
                       @if (review.chartId === chart.id) {
                         <div role="group" [attr.aria-label]="locale() === 'it' ? 'Confronto delle versioni' : 'Compare versions'">
@@ -510,7 +510,7 @@
                   } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingAccountCreate.set(chart.id); accountCreateNotice.set('')">{{ locale() === 'it' ? 'Invia all’account' : 'Send to account' }}</button> }
                 }
                 @if (accountCanManage() && accountState() === 'connected') {
-                  @if (accountDeleteConflict() === chart.id) {
+                  @if (hasAccountConflict(chart.id, 'delete')) {
                     <button class="secondary" type="button" [disabled]="accountBusy()" (click)="keepAccountDeleteConflict(chart.id)">{{ locale() === 'it' ? 'Conserva tema locale' : 'Keep local chart' }}</button>
                   } @else if (pendingAccountDelete() === chart.id) {
                     <p>{{ locale() === 'it' ? 'L’eliminazione riguarda l’intero tema online, inclusi eventuali dati non visualizzati qui.' : 'Deletion removes the entire online chart, including data not shown here.' }}</p>
