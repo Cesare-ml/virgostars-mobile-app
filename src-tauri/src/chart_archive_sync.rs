@@ -2,6 +2,37 @@
 //! No transport, authorization, or IPC is registered here.
 use super::*;
 use rusqlite::OptionalExtension;
+use std::time::Duration;
+#[cfg(feature = "android-write-sync-experimental")]
+use std::time::Instant;
+use zeroize::Zeroizing;
+
+pub(crate) const CREATE_ENDPOINT: &str = "https://api.virgostars.it/chart-sync/v1/charts";
+const CREATE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const MAX_CREATE_RESPONSE: usize = 4096;
+
+pub(crate) struct CreateResponse { pub(crate) status:u16, pub(crate) content_type:String, pub(crate) body:Vec<u8> }
+pub(crate) trait CreateTransport {
+    fn post_create(&self, endpoint:&str, bearer:&str, body:&str, timeout:Duration, max_bytes:usize) -> Result<CreateResponse,()>;
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct CreateReply { contract_version:u8, status:String, sync_id:String, revision:String }
+
+fn verified_reply(response:CreateResponse) -> Result<(String,String),Failure> {
+    let body=Zeroizing::new(response.body);
+    if body.is_empty() || body.len()>MAX_CREATE_RESPONSE { return Err("sync_unconfirmed"); }
+    let content_type=response.content_type.to_ascii_lowercase();
+    if content_type!="application/json" && content_type!="application/json; charset=utf-8" { return Err("sync_unconfirmed"); }
+    let reply:CreateReply=serde_json::from_slice(&body).map_err(|_| "sync_unconfirmed")?;
+    if reply.contract_version!=1 || !matches!((response.status,reply.status.as_str()),(201,"created")|(200,"replayed"))
+        || !valid_id(&reply.sync_id) || reply.revision.starts_with('0')
+        || !reply.revision.bytes().all(|b|b.is_ascii_digit()) || reply.revision.parse::<i64>().ok().is_none_or(|n|n<=0) {
+        return Err("sync_unconfirmed");
+    }
+    Ok((reply.sync_id,reply.revision))
+}
 
 const SYNC_SCHEMA: &str = "CREATE TABLE chart_sync_create_outbox (
     chart_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_charts(id) ON DELETE RESTRICT,
@@ -128,6 +159,23 @@ pub(crate) fn pending_for_session(paths: &ArchivePaths, keys: &dyn KeyStore,
     pending(paths,keys,write_profile(session,now)?,chart_id)
 }
 
+/// Runs on a native worker. A lost/invalid response or a revoked session leaves
+/// the exact operation queued for retry; only a verified response can link it.
+#[cfg(feature = "android-write-sync-experimental")]
+pub(crate) fn send_pending<T:CreateTransport + crate::android_connected_session::SessionTransport>(
+    paths:&ArchivePaths, keys:&dyn KeyStore, session:&crate::android_connected_session::VerifiedSession,
+    transport:&T, chart_id:&str, now:impl Fn()->Instant) -> Result<(),Failure> {
+    let profile=write_profile(session,now())?;
+    crate::android_connected_session::revalidate(transport,session,&now).map_err(|_| "authorization")?;
+    let payload=pending(paths,keys,profile,chart_id)?.ok_or("sync_conflict")?;
+    let body=Zeroizing::new(serde_json::to_string(&payload).map_err(|_| "archive_corrupt")?);
+    let response=transport.post_create(CREATE_ENDPOINT,session.bearer(),&body,CREATE_TIMEOUT,MAX_CREATE_RESPONSE)
+        .map_err(|_| "sync_unconfirmed")?;
+    let (remote,revision)=verified_reply(response)?;
+    crate::android_connected_session::revalidate(transport,session,&now).map_err(|_| "sync_unconfirmed")?;
+    acknowledge(paths,keys,profile,chart_id,&payload.mutation_id,&remote,&revision)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,5 +268,57 @@ mod tests {
         fs::remove_dir(&f.paths.staging).unwrap();
         assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_none());
         assert_eq!(f.queue(),Ok(()));
+    }
+
+    #[test]
+    fn creation_response_must_match_http_status_and_exact_contract() {
+        let response=|status,body:&str| CreateResponse{status,content_type:"application/json".into(),body:body.as_bytes().to_vec()};
+        let created=format!(r#"{{"contractVersion":1,"status":"created","syncId":"{REMOTE}","revision":"1"}}"#);
+        let replay=format!(r#"{{"contractVersion":1,"status":"replayed","syncId":"{REMOTE}","revision":"1"}}"#);
+        assert!(verified_reply(response(201,&created)).is_ok());
+        assert!(verified_reply(response(200,&replay)).is_ok());
+        for (status,body) in [(200,created.clone()),(201,replay.clone()),(201,created.replace("\"revision\":\"1\"","\"revision\":\"01\"")),
+            (201,created.replace("\"revision\":\"1\"","\"revision\":\"1\",\"extra\":true")),(403,created.clone())] {
+            assert!(verified_reply(response(status,&body)).is_err());
+        }
+    }
+
+    #[cfg(feature="android-write-sync-experimental")]
+    #[test]
+    fn lost_response_and_revocation_preserve_exact_outbox_for_retry() {
+        use crate::android_connected_session::{self,SessionResponse,SessionTransport};
+        use crate::android_token_exchange::{TokenScope,UnverifiedGrant};
+        use std::cell::{Cell,RefCell};
+        struct Fake { mode:Cell<u8>, active:Cell<bool>, bodies:RefCell<Vec<String>> }
+        impl SessionTransport for Fake {
+            fn get_session(&self,_:&str,_:&str,_:Duration,_:usize)->Result<SessionResponse,()> {
+                Ok(SessionResponse{status:if self.active.get(){200}else{403},content_type:"application/json".into(),
+                    body:format!(r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read chart_sync:charts:write","profileRef":"{PROFILE}"}}"#).into_bytes()})
+            }
+        }
+        impl CreateTransport for Fake {
+            fn post_create(&self,endpoint:&str,_:&str,body:&str,_:Duration,_:usize)->Result<CreateResponse,()> {
+                assert_eq!(endpoint,CREATE_ENDPOINT); self.bodies.borrow_mut().push(body.to_owned());
+                if self.mode.get()==0 { return Err(()); }
+                if self.mode.get()==1 { self.active.set(false); }
+                Ok(CreateResponse{status:200,content_type:"application/json".into(),
+                    body:format!(r#"{{"contractVersion":1,"status":"replayed","syncId":"{REMOTE}","revision":"1"}}"#).into_bytes()})
+            }
+        }
+        let f=Fixture::new(); f.queue().unwrap();
+        let transport=Fake{mode:Cell::new(0),active:Cell::new(true),bodies:RefCell::new(vec![])};
+        let now=Instant::now();
+        let session=android_connected_session::verify(&transport,UnverifiedGrant::synthetic(TokenScope::ReadAndChartWrite,now+Duration::from_secs(60)),||now).ok().unwrap();
+        assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now+Duration::from_secs(60)),Err("authorization"));
+        assert!(transport.bodies.borrow().is_empty());
+        assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Err("sync_unconfirmed"));
+        assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_some());
+        transport.mode.set(1);
+        assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Err("sync_unconfirmed"));
+        assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_some());
+        transport.active.set(true); transport.mode.set(2);
+        assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Ok(()));
+        assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_none());
+        let bodies=transport.bodies.borrow(); assert_eq!(bodies.len(),3); assert!(bodies.iter().all(|body|body==&bodies[0]));
     }
 }

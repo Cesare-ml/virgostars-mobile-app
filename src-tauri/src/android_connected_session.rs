@@ -115,7 +115,8 @@ fn check<T: SessionTransport>(
     now: &impl Fn() -> Instant,
 ) -> Result<String, SessionError> {
     // Android's current isolated staging contract authorizes read only.
-    if scope != TokenScope::Read {
+    if scope != TokenScope::Read
+        && !(cfg!(feature = "android-write-sync-experimental") && scope == TokenScope::ReadAndChartWrite) {
         return Err(SessionError::Invalid);
     }
     if now() >= expires {
@@ -220,8 +221,12 @@ mod tests {
             TokenScope::ReadAndChartWrite,
             now + Duration::from_secs(60),
         );
-        assert!(matches!(verify(&write_client, write_grant, || now),Err(SessionError::Invalid)));
-        assert_eq!(write_client.calls.get(),0);
+        let write_result=verify(&write_client, write_grant, || now);
+        if cfg!(feature = "android-write-sync-experimental") {
+            assert!(write_result.is_ok()); assert_eq!(write_client.calls.get(),1);
+        } else {
+            assert!(matches!(write_result,Err(SessionError::Invalid))); assert_eq!(write_client.calls.get(),0);
+        }
     }
     #[test]
     fn altered_scope_profile_status_or_schema_are_rejected() {

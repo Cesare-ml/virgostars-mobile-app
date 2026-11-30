@@ -4,6 +4,9 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+[features]
+android-write-sync-experimental = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 chacha20poly1305 = "=0.10.1"
