@@ -216,36 +216,28 @@ Desktop candidate itself still needs a real-account end-to-end check. Do not
 use its desktop client identity or loopback redirect to bypass the Android
 restrictions.
 
-The inspected backend has snapshot/delta reads and a chart-creation service with
-idempotent mutations. It also has a lifecycle service for prepare, delete and
-account-chart selection, including ownership checks, an HMAC precondition,
-conflict handling and mutation replay protection. Both write services explicitly
-require the Desktop client identity and the relevant write scopes; the current
-Android candidate rejects wider grants. A general versioned update of an existing
-chart has not been identified in these services. Reuse these contracts when
-designing Android writes, but do not treat them as Android authorization or as
-proof of the currently deployed backend's exact state. Bidirectional editing and
-deletion remain unavailable in the mobile app until Android authorization,
-transactional outbox, conflicts and end-to-end behavior are implemented and tested.
+The backend source now includes separately gated Android permissions for create
+and management, plus checked update and deletion operations. These compare a
+client-supplied baseline with the owner-scoped record and use HMAC preconditions
+and idempotent mutation receipts. They remain staging candidates: merged source
+does not establish that the services have been deployed or enabled.
 
 An isolated create-payload planner now checks an existing local chart against the
 candidate server's representable fields, retaining the exact UTC instant and an
 explicit retry mutation ID. It refuses empty names, oversized place names,
 subsecond instants, ambiguous civil times and observable time-zone database
 disagreements; it sends no groups and never truncates data. Synthetic tests cover
-these checks. This planner is not wired to the UI, archive, outbox or network;
-the server remains the authority on validity and Android writes remain disabled.
-Its payload and mutation ID must be stored atomically before any future retry,
-and the server's time-zone database may still differ from the device's.
+these checks. The experimental create and checked-delete paths use the planner;
+the server remains the authority on validity and its time-zone database may still
+differ from the device's.
 
 An additional default-off native create-outbox prototype stores the original
 payload and mutation ID in the same encrypted SQLite archive as the local chart.
 It checks the selected chart has not changed, binds pending entries to the
 verified account profile, and atomically replaces a confirmed pending creation
 with a remote link. Retry and acknowledgement replay use the same identifiers;
-other profiles cannot read or acknowledge the entry. During this prototype,
-pending and linked charts cannot be edited or deleted locally because update
-and deletion sync are not implemented. A first enqueue upgrades the sealed
+other profiles cannot read or acknowledge the entry. Pending and linked charts
+remain protected from ordinary local edits and deletion. A first enqueue upgrades the sealed
 archive from schema 1 to 2; older app versions refuse schema 2. Normal builds do
 not enqueue or upgrade archives. Local tests exercise encryption, reload,
 conflict, account separation and failed staging writes, not Android lifecycle
@@ -260,7 +252,14 @@ requests the separate creation permission, accepts a server-verified create
 scope and exposes a typed command. The archive screen offers a confirmation
 for one local chart when that permission is active. An uncertain retry reloads
 the original encrypted payload and mutation rather than generating a second
-server operation. Other account builds return unavailable for the command.
+server operation. A separate, unchecked management consent is required for
+checked deletion. The Android client compares the locally displayed baseline
+against the server before queuing an encrypted deletion, and preserves both the
+chart and its mutation when the result is uncertain. Only a verified server
+acknowledgement removes the local chart. A confirmed conflict keeps the local
+chart and offers an explicit choice to keep it for comparison. Deletion upgrades
+the sealed archive to schema 3; older versions refuse that schema. Other account
+builds return unavailable for these commands.
 
 Synthetic native tests exercise these paths without a real server; Android
 ARM64 compilation does not establish a device test. The current app endpoints
@@ -268,9 +267,10 @@ are fixed to the public VirgoStars service while Android server writes remain
 staging-only, so this code cannot yet create charts against the public backend.
 Before release, provide a reachable verified test environment and App Link,
 validate the native civil-time boundary, implement recovery for rejected
-operations and test interruption and account switching on devices. Updates,
-deletions and conflict resolution remain unavailable. This is not production
-write synchronization.
+operations and test interruption and account switching on devices. Editing an
+already linked chart and complete conflict resolution remain unavailable in the
+mobile client. Checked deletion is an experimental path, not production write
+synchronization.
 
 Before enabling the Android path:
 

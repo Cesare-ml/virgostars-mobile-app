@@ -17,6 +17,8 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 #[cfg(feature = "android-write-sync-experimental")]
 use crate::chart_archive::chart_archive_sync::{CreateResponse,CreateTransport,CREATE_ENDPOINT,MAX_CREATE_RESPONSE};
+#[cfg(feature = "android-write-sync-experimental")]
+use crate::chart_archive::chart_archive_delete::{LifecycleResponse,LifecycleTransport,LIFECYCLE_ENDPOINT,MAX_LIFECYCLE_RESPONSE};
 
 const MAX_FORM: usize = 2048;
 const MAX_TOKEN_RESPONSE: usize = 8192;
@@ -109,8 +111,11 @@ fn response_parts(response: Response, max: usize) -> Result<(u16, String, Vec<u8
     response_parts_with_created(response, max, false)
 }
 fn response_parts_with_created(response: Response, max: usize, allow_created:bool) -> Result<(u16, String, Vec<u8>), ()> {
+    response_parts_with_statuses(response,max,allow_created,false)
+}
+fn response_parts_with_statuses(response: Response, max: usize, allow_created:bool, allow_conflict:bool) -> Result<(u16, String, Vec<u8>), ()> {
     let status = response.status().as_u16();
-    if status != 200 && !(allow_created && status == 201) {
+    if status != 200 && !(allow_created && status == 201) && !(allow_conflict && status == 409) {
         return Ok((status, String::new(), Vec::new()));
     }
     if response.content_length().is_some_and(|n| n > max as u64) {
@@ -124,6 +129,20 @@ fn response_parts_with_created(response: Response, max: usize, allow_created:boo
         .map_err(|_| ())?
         .to_owned();
     Ok((status, content_type, bounded_read(response, max)?))
+}
+
+#[cfg(feature = "android-write-sync-experimental")]
+impl LifecycleTransport for AndroidHttpsTransport {
+    fn post_lifecycle(&self,endpoint:&str,bearer:&str,body:&str,timeout:Duration,max:usize)->Result<LifecycleResponse,()> {
+        if endpoint!=LIFECYCLE_ENDPOINT || !plausible_bearer(bearer) || body.is_empty() || body.len()>4096
+            || max==0 || max>MAX_LIFECYCLE_RESPONSE {return Err(());}
+        let text=Zeroizing::new(format!("Bearer {bearer}"));
+        let mut auth=HeaderValue::from_str(&text).map_err(|_| ())?; auth.set_sensitive(true);
+        let response=client(timeout)?.post(LIFECYCLE_ENDPOINT).header(ACCEPT,"application/json").header(CONTENT_TYPE,"application/json")
+            .header(AUTHORIZATION,auth).body(Body::sized(SecretReader::new(body),body.len() as u64)).send().map_err(|_| ())?;
+        let (status,content_type,body)=response_parts_with_statuses(response,max,false,true)?;
+        Ok(LifecycleResponse{status,content_type,body})
+    }
 }
 
 #[cfg(feature = "android-write-sync-experimental")]

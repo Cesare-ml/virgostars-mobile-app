@@ -34,7 +34,7 @@ fn verified_reply(response:CreateResponse) -> Result<(String,String),Failure> {
     Ok((reply.sync_id,reply.revision))
 }
 
-const SYNC_SCHEMA: &str = "CREATE TABLE chart_sync_create_outbox (
+pub(super) const SYNC_SCHEMA: &str = "CREATE TABLE chart_sync_create_outbox (
     chart_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_charts(id) ON DELETE RESTRICT,
     profile_ref TEXT NOT NULL, mutation_id TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL
   ) STRICT;
@@ -49,12 +49,12 @@ const SYNC_SCHEMA: &str = "CREATE TABLE chart_sync_create_outbox (
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CreatePayload {
-    mutation_id: String, name: String, local_date: String, local_time: String,
+    pub(super) mutation_id: String, name: String, local_date: String, local_time: String,
     time_unknown: bool, utc_iso: String, time_zone: String, lat_micro: i32,
     lng_micro: i32, place_name: String, groups: Vec<String>,
 }
 
-fn payload_matches(chart: &ChartRecordV1, payload: &CreatePayload) -> bool {
+pub(super) fn payload_matches(chart: &ChartRecordV1, payload: &CreatePayload) -> bool {
     let normalized = |s: &str| if s.len() == 24 && s.ends_with(".000Z") { s.to_owned() } else if s.len() == 20 && s.ends_with('Z') {
         format!("{}.000Z", &s[..s.len()-1])
     } else { String::new() };
@@ -120,7 +120,7 @@ fn acknowledge(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str, chart_i
     let mut session = open_session(paths, keys)?;
     let tx = session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| classify(&e))?;
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| classify(&e))?;
-    if version != SYNC_SCHEMA_VERSION { return Err("sync_conflict"); }
+    if version != SYNC_SCHEMA_VERSION && version != DELETE_SCHEMA_VERSION { return Err("sync_conflict"); }
     let matches: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1 AND profile_ref=?2 AND mutation_id=?3)",
         params![chart_id,profile,mutation_id], |r| r.get(0)).map_err(|e| classify(&e))?;
     if !matches {
@@ -138,7 +138,7 @@ fn acknowledge(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str, chart_i
 // current Android verifier deliberately rejects the write scope.
 #[cfg(feature = "android-write-sync-experimental")]
 fn write_profile(session: &crate::android_connected_session::VerifiedSession, now: std::time::Instant) -> Result<&str, Failure> {
-    if session.scope() != crate::android_token_exchange::TokenScope::ReadAndChartWrite || session.remaining_seconds(now) == 0 {
+    if !session.scope().can_write() || session.remaining_seconds(now) == 0 {
         return Err("authorization");
     }
     Ok(session.profile_ref())

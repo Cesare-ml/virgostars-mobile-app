@@ -101,7 +101,10 @@ impl AndroidLoginAttempt {
             .append_pair("code_challenge", &challenge(&verifier))
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state);
-        if request_create { fields.append_pair("request_charts_write", "true"); }
+        if request_create {
+            fields.append_pair("request_charts_write", "true");
+            fields.append_pair("request_charts_manage", "true");
+        }
         let fields = Zeroizing::new(fields.finish());
         let browser_url = Zeroizing::new(format!("{consent}#{}", fields.as_str()));
         let callback = PendingAndroidCallback::new(redirect, std::mem::take(&mut *state), now)?;
@@ -234,7 +237,7 @@ mod tests {
         let fields:HashMap<_,_>=form_urlencoded::parse(url.split_once('#').unwrap().1.as_bytes()).into_owned().collect();
         assert_eq!(fields.get("request_charts_write").map(String::as_str),Some("true"));
         assert!(!fields.contains_key("request_groups_write"));
-        assert!(!fields.contains_key("request_charts_manage"));
+        assert_eq!(fields.get("request_charts_manage").map(String::as_str),Some("true"));
         assert!(!fields.contains_key("request_notes"));
     }
 

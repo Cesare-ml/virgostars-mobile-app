@@ -34,6 +34,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const PROTOCOL_VERSION: u8 = 1;
 const SCHEMA_VERSION: i64 = 1;
 const SYNC_SCHEMA_VERSION: i64 = 2;
+const DELETE_SCHEMA_VERSION: i64 = 3;
 const LEGACY_FILE_NAME: &str = "charts-v1.sqlite3";
 const SEALED_FILE_NAME: &str = "charts-v2.vsarchive";
 const STAGING_FILE_NAME: &str = "charts-v2.vsarchive.tmp";
@@ -50,6 +51,10 @@ static ARCHIVE_LOCK: Mutex<()> = Mutex::new(());
 #[path = "chart_archive_sync.rs"]
 #[allow(dead_code)]
 pub(crate) mod chart_archive_sync;
+#[cfg(any(test, feature = "android-write-sync-experimental"))]
+#[path = "chart_archive_delete.rs"]
+#[allow(dead_code)]
+pub(crate) mod chart_archive_delete;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -203,14 +208,19 @@ fn check_connection(connection: &Connection) -> Result<(), Failure> {
         connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|error| classify(&error))?;
     match version {
         SCHEMA_VERSION => Ok(()),
-        SYNC_SCHEMA_VERSION => {
+        SYNC_SCHEMA_VERSION | DELETE_SCHEMA_VERSION => {
             // Never treat an unrelated/newer v2 database as our sync archive.
             connection.prepare("SELECT chart_id,profile_ref,mutation_id,payload_json FROM chart_sync_create_outbox LIMIT 0")
                 .and_then(|_| connection.prepare("SELECT chart_id,profile_ref,mutation_id,remote_sync_id,revision FROM chart_sync_create_links LIMIT 0"))
-                .map(|_| ()).map_err(|_| "archive_corrupt")
+                .map_err(|_| "archive_corrupt")?;
+            if version == DELETE_SCHEMA_VERSION {
+                connection.prepare("SELECT chart_id,profile_ref,remote_sync_id,mutation_id,chart_token,base_account_sync_id,state FROM chart_sync_delete_outbox LIMIT 0")
+                    .map_err(|_| "archive_corrupt")?;
+            }
+            Ok(())
         }
         // Written by a newer application: reading it with old rules could lose data.
-        newer if newer > SYNC_SCHEMA_VERSION => Err("archive_newer"),
+        newer if newer > DELETE_SCHEMA_VERSION => Err("archive_newer"),
         _ => Err("archive_corrupt"),
     }
 }
@@ -308,7 +318,7 @@ fn delete(connection: &Connection, id: &str) -> Result<(), Failure> {
 /// deletions are unsupported. This applies even in builds without sync enabled.
 fn ensure_chart_editable(connection: &Connection, id: &str) -> Result<(), Failure> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|e| classify(&e))?;
-    if version == SYNC_SCHEMA_VERSION {
+    if version == SYNC_SCHEMA_VERSION || version == DELETE_SCHEMA_VERSION {
         let locked: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1 UNION ALL SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1)",
             [id], |row| row.get(0)).map_err(|e| classify(&e))?;
