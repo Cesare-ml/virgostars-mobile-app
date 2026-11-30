@@ -290,8 +290,8 @@ connection/foreground and on a timer; they do not run while the app is closed.
 The app also attempts to resume a previously consented persistent session when
 it returns to the foreground or connectivity returns. An ambiguous refresh is
 not replayed: the existing recovery-required state remains authoritative.
-Unprepared offline deletions, importing remote-only charts, complete inbound
-reconciliation and field-level conflict merging are not provided by this pass.
+Unprepared offline deletions, importing remote-only charts and complete inbound
+reconciliation are not provided by this pass.
 
 A separate opt-in inbound pass examines existing account links against the
 verified, profile-bound snapshot. Before applying a projected remote change it
@@ -304,6 +304,25 @@ is not treated as an authenticated deletion. The scan is bounded and advances
 across passes. It neither imports remote-only charts nor supplies a complete
 conflict resolution workflow or account-isolated offline storage.
 
+For a confirmed queued update conflict, the experimental archive can fetch a
+fresh authenticated snapshot and display the retained local draft beside the
+online fields. The user may keep the draft as a separate local chart or choose
+the online version after an explicit confirmation. The latter is bound to the
+reviewed snapshot and mutation, rechecks the server and session, and replaces
+the local record and clears the conflict in one sealed archive transaction.
+If the reviewed snapshot has no remote chart, a separate explicit confirmation
+can remove the local copy and draft after a fresh server not-found check. An
+unconfirmed write, changed review data, failed check or unsupported time or
+place information keeps the draft intact. For a representable online chart,
+the user can also choose the local or online name, date/time/zone, and
+place/coordinates as coherent groups. After confirmation, the server version
+and session are checked again and the selection is queued as a new update in
+the sealed archive. Another concurrent update can still produce a new conflict.
+This does not cover all deletion-conflict cases.
+An open chart is excluded from automatic inbound replacement while it may have
+unsaved edits. A save also uses the chart version captured when it was opened,
+so a newer archive version cannot silently become the baseline of an old edit.
+
 Synthetic native tests exercise these paths without a real server; Android
 ARM64 compilation does not establish a device test. The current app endpoints
 are fixed to the public VirgoStars service while Android server writes remain
@@ -311,8 +330,8 @@ staging-only, so this code cannot yet create charts against the public backend.
 Before release, provide a reachable verified test environment and App Link,
 validate the native civil-time boundary, implement recovery for rejected
 operations and test interruption and account switching on devices. Automatic
-outbox retry is experimental; bidirectional reconciliation and field-by-field
-conflict merging are not yet complete. Checked writes are an experimental path,
+outbox retry is experimental; bidirectional reconciliation and conflict
+handling are not yet complete. Checked writes are an experimental path,
 not production write synchronization.
 
 Before enabling the Android path:

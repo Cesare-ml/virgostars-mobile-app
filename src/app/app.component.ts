@@ -1,9 +1,11 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
-import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile,accountApplySnapshot} from './native/account';
+import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile,accountApplySnapshot,accountConflictView,accountAcceptRemote,accountMergeConflict} from './native/account';
 import type {AccountUpdateStatus} from './native/account-update-contract';
 import type {InboundConflict} from './native/account-inbound-contract';
+import type {ConflictView} from './native/account-conflict-contract';
 import {planAccountChartCreate} from './astro/account-chart-create';
+import {planConflictMerge,type ConflictChoice} from './astro/account-conflict-merge';
 import type {AccountChart, AccountFailure, AccountOperation, AccountStatus} from './native/account-contract';
 import { countryLabel, placeLabel, type Place } from './astro/place-search';
 import {searchPlaceCatalog} from './astro/place-search-client';
@@ -22,7 +24,7 @@ import { calculateChart } from './native/chart-calculation';
 import type { ChartCalculationResult, HouseSystemId } from './native/chart-calculation-contract';
 import {ephemerisStatus, importEphemeris, usnoSelection, type EphemerisStatus, type ImportResult} from './native/ephemeris-import';
 import {archiveOperation} from './native/chart-archive';
-import {newChartId, validChartRecord, type ArchiveResult, type SavedChartV1} from './native/chart-archive-contract';
+import {newChartId, validChartRecord, type ArchiveResult, type SavedChartV1, type ChartRecordV1} from './native/chart-archive-contract';
 import {filterArchive} from './archive-search';
 import {DEFAULT_STARTUP, type StartupPreference} from './startup-preference';
 import {readStartup, writeStartup} from './native/startup-preference';
@@ -56,6 +58,10 @@ type NavigationBase = {utcIso: string; place: ChartPlace; result: Extract<ChartC
 type PendingSkyStep = {kind: 'ambiguous' | 'nonexistent'; civil: string; baseUtc: string; zone: string};
 type FormBackup = {name:string;utc:string;timezone:string;occurrence:''|'earlier'|'later';latitude:string;longitude:string;query:string;place:Place|null};
 type AccountChartFailure='missing'|'invalid'|'unknown_zone'|'nonexistent'|'changed'|'calculation';
+function archiveRecord(chart:SavedChartV1):ChartRecordV1 {
+  const {id,name,utcIso,timeZone,latMicro,lngMicro,placeName}=chart;
+  return {id,name,utcIso,timeZone,latMicro,lngMicro,placeName};
+}
 
 const messages = {
   it: {
@@ -127,6 +133,12 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly accountInboundNotice=signal('');
   readonly accountInboundConflicts=signal<readonly InboundConflict[]>([]);
   readonly accountUpdateConflict=signal<string|null>(null);
+  readonly accountConflictReview=signal<ConflictView|null>(null);
+  readonly pendingAcceptRemote=signal<string|null>(null);
+  readonly pendingConflictMerge=signal<string|null>(null);
+  readonly conflictNameChoice=signal<ConflictChoice>('local');
+  readonly conflictTimeChoice=signal<ConflictChoice>('local');
+  readonly conflictPlaceChoice=signal<ConflictChoice>('local');
   readonly pendingAccountDelete=signal<string|null>(null);
   readonly accountDeleteConflict=signal<string|null>(null);
   readonly accountDeleteNotice=signal('');
@@ -149,7 +161,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.accountAutoTimer=setTimeout(()=>{
       this.accountAutoTimer=undefined;
       if(this.destroyed || document.hidden || this.accountState()!=='connected') return;
-      if(this.accountBusy() || this.archiveBusy() || !navigator.onLine) {this.scheduleAccountSync(30_000);return;}
+      if(this.accountBusy() || this.archiveBusy() || !this.preferencesReady() || this.startupBusy() || this.calculating() || this.overlayBusy() || !navigator.onLine) {this.scheduleAccountSync(30_000);return;}
       void this.accountAction('sync').finally(()=>this.scheduleAccountSync(this.accountNextDelay));
     },delay);
   }
@@ -159,10 +171,11 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   async accountAction(operation:AccountOperation):Promise<void> {
     if(this.accountBusy() && operation!=='close') return;
+    if(operation==='sync' && (this.archiveBusy() || !this.preferencesReady() || this.startupBusy() || this.calculating() || this.overlayBusy())) return;
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') this.clearAccountView();
-    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
+    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
     try {
       if(operation==='sync' && this.accountState()==='connected') {
         const reconciliation=await accountReconcile();
@@ -173,7 +186,8 @@ export class AppComponent implements OnInit, OnDestroy {
           const update=report.conflicts.find(item=>item.kind==='update'),deletion=report.conflicts.find(item=>item.kind==='delete');
           if(update) this.accountUpdateConflict.set(update.chartId);
           if(deletion) this.accountDeleteConflict.set(deletion.chartId);
-          if(report.conflicts.length || report.moreConflicts) this.accountSyncNotice.set(it?'Alcune modifiche richiedono una scelta nell’archivio.':'Some changes need a choice in the library.');
+          if((update && !this.accountCanCreate()) || (deletion && !this.accountCanManage())) this.accountSyncNotice.set(it?'Ricollega l’account con i permessi necessari per risolvere i conflitti.':'Reconnect the account with the required permissions to resolve conflicts.');
+          else if(report.conflicts.length || report.moreConflicts) this.accountSyncNotice.set(it?'Alcune modifiche richiedono una scelta nell’archivio.':'Some changes need a choice in the library.');
           else if(report.blocked) this.accountSyncNotice.set(it?'Alcune operazioni attendono il permesso dell’account.':'Some operations are waiting for account permission.');
           else if(report.pending || report.interrupted) this.accountSyncNotice.set(it?'Alcune operazioni sono in attesa; verranno riprovate.':'Some operations are pending and will be retried.');
           else this.accountSyncNotice.set('');
@@ -187,7 +201,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if(result.kind==='failure') {
         this.accountError.set(result.reason);
         if(operation==='sync') this.clearAccountView();
-        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
+        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
         return;
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
@@ -199,19 +213,22 @@ export class AppComponent implements OnInit, OnDestroy {
       } else {this.accountCanCreate.set(false);this.accountCanManage.set(false);}
       if(result.status==='synced' && !document.hidden) {
         this.accountCharts.set(result.charts);
-        const inbound=await accountApplySnapshot();
+        const inbound=await accountApplySnapshot(this.activeArchiveId());
         if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
         if(inbound.kind==='ready') {
           const report=inbound.report,remaining=new Map(this.accountInboundConflicts().map(item=>[item.chartId,item]));
           for(const id of report.verified) remaining.delete(id);
           for(const item of report.unresolved) remaining.set(item.chartId,item);
           this.accountInboundConflicts.set([...remaining.values()]);
+          if(report.updatedIds.includes(this.activeArchiveId() ?? '')) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
+          if(report.updatedIds.includes(this.archivedOverlayId())) {this.archivedOverlayId.set('');this.overlay.set(null);}
           if(report.interrupted) {this.accountNextDelay=60_000;this.accountInboundNotice.set(this.locale()==='it'?'Controllo dei temi online interrotto: verrà riprovato.':'Online chart verification was interrupted and will retry.');}
           else if(report.unresolved.length || report.unresolvedTruncated || remaining.size) this.accountInboundNotice.set(this.locale()==='it'?'Alcuni temi richiedono un confronto: le copie locali sono conservate.':'Some charts need comparison; local copies are retained.');
           else if(report.blocked) this.accountInboundNotice.set(this.locale()==='it'?'Il confronto dei temi collegati richiede il permesso di scrittura.':'Linked-chart verification needs write permission.');
+          else if(report.protected) this.accountInboundNotice.set(this.locale()==='it'?'Il tema aperto è protetto da aggiornamenti automatici mentre lo modifichi.':'The open chart is protected from automatic updates while you edit it.');
           else this.accountInboundNotice.set('');
           if(report.more && !report.interrupted && this.accountNextDelay!==60_000) this.accountNextDelay=45_000;
-          if(report.updated) await this.refreshArchive();
+          if(report.updated || report.verified.length) await this.refreshArchive();
           if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
         } else if(inbound.kind!=='not_available') {
           this.accountNextDelay=60_000;this.accountInboundNotice.set(this.locale()==='it'?'Impossibile verificare le modifiche online.':'Unable to verify online changes.');
@@ -221,7 +238,7 @@ export class AppComponent implements OnInit, OnDestroy {
         }
         this.accountSynced.set(true);
       }
-      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
+      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
       if(result.status==='connected' && operation!=='sync') this.scheduleAccountSync(1000);
       if(result.status==='resume_available' && (operation==='status' || operation==='sync') && !document.hidden) queueMicrotask(()=>{
         if(!this.destroyed && !document.hidden && this.accountState()==='resume_available' && !this.accountBusy()) void this.accountAction('resume');
@@ -309,6 +326,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.accountUpdateNotice.set(it?'La versione online è cambiata. La bozza resta conservata: puoi mantenerla come tema locale separato.':'The online version changed. Your draft is retained: you can keep it as a separate local chart.');
     } else if(result==='kept') {
       this.accountUpdateConflict.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+      this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
       this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
       this.accountUpdateNotice.set(it?'Bozza conservata come tema locale separato. Il tema online resta disponibile nell’account.':'Draft retained as a separate local chart. The online chart remains in your account.');
     } else if(result==='not_pending') this.accountUpdateNotice.set(it?'Nessuna modifica in attesa per questo tema.':'No pending change for this chart.');
@@ -329,9 +347,94 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   async keepAccountUpdateConflict(id:string):Promise<void> {
     if(this.accountBusy() || this.archiveBusy() || this.accountUpdateConflict()!==id) return;
-    this.accountBusy.set(true);
-    try {await this.showAccountUpdateResult(await accountUpdate({operation:'keep',chart_id:id}),id);}
-    finally {this.accountBusy.set(false);this.wakeAccountSync();}
+    const epoch=++this.accountEpoch;this.accountBusy.set(true);
+    try {const result=await accountUpdate({operation:'keep',chart_id:id});if(!this.destroyed && epoch===this.accountEpoch) await this.showAccountUpdateResult(result,id);}
+    finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
+  }
+  async reviewAccountConflict(id:string):Promise<void> {
+    if(this.accountBusy() || this.archiveBusy() || this.accountUpdateConflict()!==id || this.accountState()!=='connected' || document.hidden) return;
+    const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
+    try {
+      const fresh=await accountOperation('sync');
+      if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+      if(fresh.kind!=='ready' || fresh.status!=='synced') {this.accountUpdateNotice.set(this.locale()==='it'?'Impossibile aggiornare la versione online.':'Unable to refresh the online version.');return;}
+      this.accountCharts.set(fresh.charts);this.accountSynced.set(true);
+      const result=await accountConflictView(id);
+      if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+      if(result.kind==='ready') {this.accountConflictReview.set(result.view);this.pendingConflictMerge.set(null);this.conflictNameChoice.set('local');this.conflictTimeChoice.set('local');this.conflictPlaceChoice.set('local');this.accountUpdateNotice.set('');}
+      else this.accountUpdateNotice.set(this.locale()==='it'?'Impossibile aprire il confronto.':'Unable to open the comparison.');
+    } finally {if(!this.destroyed && epoch===this.accountEpoch) this.accountBusy.set(false);}
+  }
+  async acceptAccountRemote(id:string):Promise<void> {
+    const view=this.accountConflictReview();
+    if(this.accountBusy() || this.archiveBusy() || !view || view.chartId!==id || this.pendingAcceptRemote()!==id || this.accountState()!=='connected' || document.hidden) return;
+    const epoch=++this.accountEpoch;this.accountBusy.set(true);
+    try {
+      const result=await accountAcceptRemote(id,view.reviewToken);
+      if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+      if(result==='accepted') {
+        this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
+        if(!view.remote) this.forgetDeletedChart(id);
+        else {
+          if(this.activeArchiveId()===id) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
+          if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
+        }
+        this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
+        this.accountUpdateNotice.set(view.remote ? (this.locale()==='it'?'Versione online adottata.':'Online version adopted.') :
+          (this.locale()==='it'?'Eliminazione online accettata; bozza locale rimossa.':'Online deletion accepted; local draft removed.'));
+      } else if(result==='review_changed') {
+        this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
+        this.accountUpdateNotice.set(this.locale()==='it'?'La versione online è cambiata: confronta di nuovo prima di scegliere.':'The online version changed; compare again before choosing.');
+      } else if(result==='unsupported') this.accountUpdateNotice.set(this.locale()==='it'?'La versione online non è rappresentabile senza perdere dati; conserva la bozza locale.':'The online version cannot be represented without losing data; keep the local draft.');
+      else if(result==='remote_missing') this.accountUpdateNotice.set(this.locale()==='it'?'Il tema online non è più disponibile; la bozza è conservata.':'The online chart is no longer available; the draft is retained.');
+      else this.accountUpdateNotice.set(this.locale()==='it'?'Esito non confermato: ricarica l’archivio e confronta di nuovo.':'Outcome unconfirmed: reload the archive and compare again.');
+      await this.refreshArchive();
+      if(result==='sync_unconfirmed' && !this.destroyed && epoch===this.accountEpoch && !document.hidden) {
+        const remaining=await accountConflictView(id);
+        if(!this.destroyed && epoch===this.accountEpoch && remaining.kind==='not_conflict') {
+          this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);
+          this.accountUpdateNotice.set(this.locale()==='it'?'Nessun conflitto in attesa: verifica i dati nell’archivio.':'No conflict remains pending; check the library.');
+        }
+      }
+    } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
+  }
+  setConflictChoice(field:'name'|'time'|'place',value:string):void {
+    if(value!=='local' && value!=='remote') return;
+    if(field==='name') this.conflictNameChoice.set(value);else if(field==='time') this.conflictTimeChoice.set(value);else this.conflictPlaceChoice.set(value);
+    this.pendingConflictMerge.set(null);this.pendingAcceptRemote.set(null);
+  }
+  async mergeAccountConflict(id:string):Promise<void> {
+    const view=this.accountConflictReview();
+    if(this.accountBusy() || this.archiveBusy() || !view || view.chartId!==id || !view.remote || this.pendingConflictMerge()!==id || this.accountState()!=='connected' || document.hidden) return;
+    let plan;
+    try {plan=planConflictMerge(view,{name:this.conflictNameChoice(),time:this.conflictTimeChoice(),place:this.conflictPlaceChoice()},newChartId(),{
+      resolve:civilTimeToUtc,plan:(chart,mutation)=>planAccountChartCreate(chart,mutation,{validChartRecord,instantToCivilExact,civilTimeToUtc})});}
+    catch {this.accountUpdateNotice.set(this.locale()==='it'?'Impossibile preparare la scelta.':'Unable to prepare the choice.');return;}
+    if(plan.kind!=='ready') {this.accountUpdateNotice.set(plan.kind==='ambiguous' ? (this.locale()==='it'?'L’ora online è ambigua e non può essere combinata automaticamente.':'The online time is ambiguous and cannot be merged automatically.') :
+      (this.locale()==='it'?'I dati scelti non sono rappresentabili senza perdita.':'The chosen data cannot be represented without loss.'));return;}
+    const epoch=++this.accountEpoch;this.accountBusy.set(true);
+    try {
+      const result=await accountMergeConflict({chartId:id,reviewToken:view.reviewToken,chart:plan.chart,payload:plan.payload});
+      if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+      if(result==='queued') {
+        this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);this.pendingAcceptRemote.set(null);
+        if(this.activeArchiveId()===id) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
+        if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
+        this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
+        this.accountUpdateNotice.set(this.locale()==='it'?'Scelta salvata e in attesa di sincronizzazione.':'Selection saved and awaiting synchronization.');
+      } else if(result==='review_changed') {
+        this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);
+        this.accountUpdateNotice.set(this.locale()==='it'?'La versione online è cambiata: confronta di nuovo prima di scegliere.':'The online version changed; compare again before choosing.');
+      } else this.accountUpdateNotice.set(this.locale()==='it'?'Scelta non confermata: la bozza rimane protetta. Ricarica e verifica.':'Selection unconfirmed: the draft remains protected. Reload and check.');
+      await this.refreshArchive();
+      if(result==='sync_unconfirmed' && !this.destroyed && epoch===this.accountEpoch && !document.hidden) {
+        const remaining=await accountConflictView(id);
+        if(!this.destroyed && epoch===this.accountEpoch && remaining.kind==='not_conflict') {
+          this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);
+          this.accountUpdateNotice.set(this.locale()==='it'?'La scelta potrebbe essere in attesa: verifica lo stato nell’archivio.':'The selection may be pending; check its status in the library.');
+        }
+      }
+    } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
   }
   private clearAccountView():void {
     if(!this.accountViewActive) return;
@@ -405,6 +508,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly archiveNotice=signal<'saved'|'opened'|''>('');
   readonly archiveChartError=signal(false);
   readonly activeArchiveId=signal<string | null>(null);
+  private activeArchiveBaseline:ChartRecordV1|null=null;
   readonly archiveQuery=signal('');
   readonly visibleArchive=computed(()=>{const state=this.archiveState();return state?.kind==='ready' ? filterArchive(state.charts,this.archiveQuery()) : [];});
   readonly pendingArchiveUpdate=signal(false);
@@ -460,15 +564,17 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   private forgetDeletedChart(id:string):void {
     this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
-    if(this.activeArchiveId()===id) this.activeArchiveId.set(null);
+    if(this.activeArchiveId()===id) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
     if(this.startup().chartId===id) this.setStartup('sky',null);
     if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
   }
   async saveArchivedChart():Promise<void> {
     this.pauseLiveSky();
     const result=this.chartResult(), place=this.chartPlace, utcIso=this.chartUtc();
-    if(this.archiveBusy() || this.calculating() || this.overlayBusy() || result?.kind!=='ready' || !place) return;
+    if(this.archiveBusy() || this.accountBusy() || this.calculating() || this.overlayBusy() || result?.kind!=='ready' || !place) return;
     let id=this.activeArchiveId();
+    const activeBaseline=id && this.activeArchiveBaseline?.id===id ? this.activeArchiveBaseline : null;
+    if(id && !activeBaseline) {this.accountUpdateNotice.set(this.locale()==='it'?'Riapri il tema prima di salvarlo.':'Reopen the chart before saving.');return;}
     const state=this.archiveState();
     const previous=state?.kind==='ready' ? state.charts.find(chart=>chart.id===id) : undefined;
     const previousName=previous?.name;
@@ -482,9 +588,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.archiveBusy.set(true); this.archiveNotice.set('');
     try {
       const response=await archiveOperation({operation:'save',chart:{id,...data}});
-      if(response.kind==='sync_locked' && previous && this.accountCanCreate() && this.accountState()==='connected' && !this.accountBusy()) {
-        const {id:oldId,name:oldName,utcIso:oldUtc,timeZone:oldZone,latMicro:oldLat,lngMicro:oldLng,placeName:oldPlace}=previous;
-        const original={id:oldId,name:oldName,utcIso:oldUtc,timeZone:oldZone,latMicro:oldLat,lngMicro:oldLng,placeName:oldPlace};
+      if(response.kind==='sync_locked' && activeBaseline && this.accountCanCreate() && this.accountState()==='connected' && !this.accountBusy()) {
+        const original=activeBaseline;
         const target={id,...data};
         let baseline,targetPlan;
         try {const mutation=newChartId();baseline=planAccountChartCreate(original,mutation,{validChartRecord,instantToCivilExact,civilTimeToUtc});
@@ -497,7 +602,7 @@ export class AppComponent implements OnInit, OnDestroy {
           await this.showAccountUpdateResult(outcome,id);
           if(outcome==='updated') {this.pendingArchiveSave=null;
             if(this.chartResult()===result && this.chartPlace===place && this.chartUtc()===utcIso) {
-              this.sessionName=name;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
+              this.activeArchiveBaseline=target;this.sessionName=name;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
             }
           }
         }
@@ -507,7 +612,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.archiveState.set(response);
       if(response.kind==='ready') { this.pendingArchiveSave=null;this.archiveNotice.set('saved');
         if(this.chartResult()===result && this.chartPlace===place && this.chartUtc()===utcIso) {
-          this.activeArchiveId.set(id);this.sessionName=name;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
+          this.activeArchiveId.set(id);this.activeArchiveBaseline={id,...data};this.sessionName=name;this.accountViewActive=false;this.navigationBase.set({utcIso,place:{...place},result});
         }
       }
     } finally { this.archiveBusy.set(false); }
@@ -540,7 +645,7 @@ export class AppComponent implements OnInit, OnDestroy {
     } finally {this.archiveBusy.set(false);}
   }
   async openArchivedChart(chart:SavedChartV1):Promise<void> {
-    if(this.ephemerisBusy() || this.archiveBusy() || this.calculating() || this.overlayBusy()) return;
+    if(this.ephemerisBusy() || this.archiveBusy() || this.accountBusy() || this.calculating() || this.overlayBusy()) return;
     const local=instantToCivilExact(Date.parse(chart.utcIso),chart.timeZone);
     if(!local) {this.archiveState.set({kind:'invalid_request'});return;}
     const generation=this.startupGeneration;
@@ -552,7 +657,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.calculating.set(false);
       this.restoreSessionChart({id:0,name:chart.name,utcIso:chart.utcIso,
         place:{zone:chart.timeZone,latitude:String(chart.latMicro/1e6),longitude:String(chart.lngMicro/1e6),label:chart.placeName},result,house:null});
-      this.activeArchiveId.set(chart.id); this.sessionName=chart.name;
+      this.activeArchiveId.set(chart.id);this.activeArchiveBaseline=archiveRecord(chart); this.sessionName=chart.name;
       this.archiveNotice.set('opened');
     } finally {this.calculating.set(false);this.archiveBusy.set(false);}
   }
@@ -943,7 +1048,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private liveSkyGeneration = 0;
   private destroyed = false;
   private readonly onVisibilityChange = (): void => {
-    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.clearAccountView();}
+    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingAccountAmbiguity.set(null);this.clearAccountView();}
     else {if(this.accountState()==='pending' || this.accountState()==='connected' || this.accountState()==='resume_available') void this.accountAction('status');void this.refreshMoment();}
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);
@@ -1088,6 +1193,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const utcIso = resolved.utcIso;
       let savedId:string|null=null;
+      let savedBaseline:ChartRecordV1|null=null;
       if (fromNewChart && this.runtime() !== 'ios') {
         const place=this.chosenPlace;
         const label=place && place.latitude===lat && place.longitude===lng && (!place.zone || place.zone===this.timezone.trim()) && this.placeQuery()===placeLabel(place) ? this.placeQuery() : '';
@@ -1103,7 +1209,7 @@ export class AppComponent implements OnInit, OnDestroy {
             const response=await archiveOperation({operation:'save',chart:{id,...data}});
             this.archiveState.set(response);
             if(response.kind==='ready') {
-              savedId=id;this.lastFailedAutosave={signature,id};this.archiveNotice.set('saved');
+              savedId=id;savedBaseline={id,...data};this.lastFailedAutosave={signature,id};this.archiveNotice.set('saved');
               this.accountViewActive=false;
               const momentId=this.selectedMomentId;this.selectedMomentId=null;
               if(momentId) {
@@ -1137,7 +1243,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const label = destination ? destination.label : navigating && previousPlace ? previousPlace.label : place && place.latitude === lat && place.longitude === lng && (!place.zone || place.zone === this.timezone.trim()) && this.placeQuery() === placeLabel(place) ? this.placeQuery() : '';
       this.chartPlace = result.kind === 'ready' ? {zone: this.timezone.trim(), latitude: this.latitude, longitude: this.longitude, label} : null;
       if(navigating && result.kind==='ready' && this.chartIsSky() && this.chartPlace) this.skyPlace={...this.chartPlace};
-      if (!navigating && result.kind==='ready') {this.activeArchiveId.set(savedId);this.sessionName=this.chartInputName.trim();this.lastFailedAutosave=null;}
+      if (!navigating && result.kind==='ready') {this.activeArchiveId.set(savedId);this.activeArchiveBaseline=savedBaseline;this.sessionName=this.chartInputName.trim();this.lastFailedAutosave=null;}
       if (!navigating) this.navigationBase.set(result.kind === 'ready' && this.chartPlace ? {utcIso, place:{...this.chartPlace}, result} : null);
       this.chartResult.set(result);
       if (!navigating && result.kind === 'ready') {this.chartName.set(this.chartInputName.trim());this.chartIsSky.set(false);this.chartPanel.set('chart');if(fromNewChart) {this.newChartBackup=null;this.tab.set('chart');}}
@@ -1467,7 +1573,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if(panel==='chart' && this.mode()==='latitude') this.mode.set('natal');
     this.chartPanel.set(panel);
   }
-  retryStartup():void {void this.initializeStartup();}
+  retryStartup():void {if(!this.accountBusy()) void this.initializeStartup();}
 
   setStartup(mode:'sky'|'natal-transits',chartId:string|null=this.startup().chartId):void {
     if(mode==='natal-transits' && !chartId) return;
@@ -1509,7 +1615,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.chartIsSky.set(!chosen);this.chartPanel.set('chart');
       if(!chosen) {this.skyPlace={...place};this.toggleLiveSky();}
       if(preference.mode==='natal-transits' && chosen) {
-        this.activeArchiveId.set(chosen.id);this.sessionName=chosen.name;
+        this.activeArchiveId.set(chosen.id);this.activeArchiveBaseline=archiveRecord(chosen);this.sessionName=chosen.name;
       }
     } finally {this.startupBusy.set(false);}
   }

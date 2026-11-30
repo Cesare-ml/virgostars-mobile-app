@@ -5,6 +5,8 @@ import {requestAccountDelete,type AccountDeleteRequest,type AccountDeleteStatus}
 import {requestAccountUpdate,type AccountUpdateRequest,type AccountUpdateStatus} from './account-update-contract';
 import {requestAccountReconcile,type ReconcileResult} from './account-reconcile-contract';
 import {requestAccountInbound,type InboundResult} from './account-inbound-contract';
+import {requestConflictView,requestAcceptRemote,requestMergeConflict,type ConflictViewResult,type AcceptRemoteStatus,type MergeConflictRequest,type MergeConflictStatus} from './account-conflict-contract';
+import {validChartRecord} from './chart-archive-contract';
 
 export function accountOperation(operation:AccountOperation):Promise<AccountResult> {
   return requestAccount({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},operation);
@@ -22,6 +24,15 @@ export function accountUpdate(request:AccountUpdateRequest):Promise<AccountUpdat
 export function accountReconcile():Promise<ReconcileResult> {
   return requestAccountReconcile({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)});
 }
-export function accountApplySnapshot():Promise<InboundResult> {
-  return requestAccountInbound({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)});
+export function accountApplySnapshot(protectedChartId:string|null):Promise<InboundResult> {
+  return requestAccountInbound({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},protectedChartId);
+}
+export function accountConflictView(chartId:string):Promise<ConflictViewResult> {
+  return requestConflictView({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},chartId,validChartRecord);
+}
+export function accountAcceptRemote(chartId:string,reviewToken:string):Promise<AcceptRemoteStatus> {
+  return requestAcceptRemote({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},chartId,reviewToken);
+}
+export function accountMergeConflict(request:MergeConflictRequest):Promise<MergeConflictStatus> {
+  return requestMergeConflict({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},request);
 }

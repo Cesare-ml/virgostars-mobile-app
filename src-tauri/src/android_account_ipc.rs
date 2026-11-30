@@ -367,7 +367,7 @@ pub struct AccountInboundReply {
     report:Option<()>,
 }
 #[tauri::command]
-pub async fn account_apply_snapshot()->AccountInboundReply {
+pub async fn account_apply_snapshot(protected_chart_id:Option<String>)->AccountInboundReply {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(feature="android-write-sync-experimental")]
         {
@@ -376,7 +376,7 @@ pub async fn account_apply_snapshot()->AccountInboundReply {
                 let folder=no_backup_folder().map_err(|_|"unavailable")?;
                 let cache_keys=AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
                 let cache=SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
-                coordinator.reconcile_cached_snapshot(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,&AndroidHttpsTransport,Instant::now)
+                coordinator.reconcile_cached_snapshot(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,&AndroidHttpsTransport,protected_chart_id.as_deref(),Instant::now)
             })();
             match result {
                 Ok(report)=>AccountInboundReply{version:1,status:"ok",report:Some(report)},
@@ -385,6 +385,85 @@ pub async fn account_apply_snapshot()->AccountInboundReply {
             }
         }
         #[cfg(not(feature="android-write-sync-experimental"))]
-        {AccountInboundReply{version:1,status:"not_available",report:None}}
+        {let _=protected_chart_id;AccountInboundReply{version:1,status:"not_available",report:None}}
     }).await.unwrap_or(AccountInboundReply{version:1,status:"unavailable",report:None})
+}
+
+#[derive(Serialize)]
+pub struct AccountConflictReply {
+    version:u8,status:&'static str,
+    #[cfg(feature="android-write-sync-experimental")]
+    view:Option<crate::chart_archive::chart_archive_inbound::ConflictView>,
+    #[cfg(not(feature="android-write-sync-experimental"))]
+    view:Option<()>,
+}
+#[tauri::command]
+pub async fn account_conflict_view(chart_id:String)->AccountConflictReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        {
+            let result=(|| {
+                let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+                let folder=no_backup_folder().map_err(|_|"unavailable")?;
+                let cache_keys=AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
+                let cache=SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
+                coordinator.conflict_view(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,&AndroidHttpsTransport,&chart_id,Instant::now)
+            })();
+            match result {
+                Ok(view)=>AccountConflictReply{version:1,status:"ok",view:Some(view)},
+                Err("authorization")=>AccountConflictReply{version:1,status:"authorization",view:None},
+                Err("not_conflict")=>AccountConflictReply{version:1,status:"not_conflict",view:None},
+                Err(_)=>AccountConflictReply{version:1,status:"unavailable",view:None},
+            }
+        }
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        {let _=chart_id;AccountConflictReply{version:1,status:"not_available",view:None}}
+    }).await.unwrap_or(AccountConflictReply{version:1,status:"unavailable",view:None})
+}
+
+#[tauri::command]
+pub async fn account_accept_remote(chart_id:String,review_token:String)->AccountCreateReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        let status=(|| {
+            let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+            let folder=no_backup_folder().map_err(|_|"unavailable")?;
+            let cache_keys=AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
+            let cache=SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
+            coordinator.accept_remote(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,&AndroidHttpsTransport,&chart_id,&review_token,Instant::now)?;
+            Ok::<_,&'static str>("accepted")
+        })().unwrap_or_else(|error|match error {
+            "authorization"|"not_conflict"|"review_changed"|"remote_missing"|"unsupported"|"network"|"sync_unconfirmed"|"invalid_request"=>error,
+            _=>"unavailable",
+        });
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        let status={let _=(chart_id,review_token);"not_available"};
+        AccountCreateReply{version:1,status}
+    }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct AccountMergeRequest {chart_id:String,review_token:String,chart:ChartRecordV1,payload:CreatePayload}
+
+#[tauri::command]
+pub async fn account_merge_conflict(request:AccountMergeRequest)->AccountCreateReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        let status=(|| {
+            let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+            let folder=no_backup_folder().map_err(|_|"unavailable")?;
+            let cache_keys=AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
+            let cache=SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
+            coordinator.merge_conflict(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,
+                &AndroidHttpsTransport,&request.chart_id,&request.review_token,&request.chart,&request.payload,Instant::now)?;
+            Ok::<_,&'static str>("queued")
+        })().unwrap_or_else(|error|match error {
+            "authorization"|"not_conflict"|"review_changed"|"remote_missing"|"unsupported"|"network"|"sync_unconfirmed"|"invalid_request"=>error,
+            _=>"unavailable",
+        });
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        let status={let _=request;"not_available"};
+        AccountCreateReply{version:1,status}
+    }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
 }
