@@ -20,6 +20,7 @@ fn main() {
             "account_control",
             "account_create",
             "account_delete",
+            "account_update",
             "moment_shortcut_peek",
             "moment_shortcut_ack",
         ];

@@ -459,6 +459,31 @@ impl LoginCoordinator {
         let State::Connected(session)=&*state else{return Err("authorization");};
         crate::chart_archive::chart_archive_delete::keep_conflict_for_session(paths,keys,session,chart_id,now)
     }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn update_chart<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
+        &self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,transport:&T,
+        original:&crate::chart_archive::ChartRecordV1,baseline:&crate::chart_archive::chart_archive_sync::CreatePayload,
+        draft:&crate::chart_archive::chart_archive_update::Draft,now:impl Fn()->Instant)->Result<(),&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        crate::chart_archive::chart_archive_update::update_for_session(paths,keys,session,transport,original,baseline,draft,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn retry_update<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
+        &self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,transport:&T,id:&str,now:impl Fn()->Instant)->Result<(),&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        crate::chart_archive::chart_archive_update::retry_for_session(paths,keys,session,transport,id,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn keep_update_conflict(&self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,id:&str,now:Instant)->Result<(),&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        crate::chart_archive::chart_archive_update::keep_conflict_for_session(paths,keys,session,id,now)
+    }
 }
 fn map_refresh(error: RefreshError) -> CoordinatorError {
     match error {

@@ -261,15 +261,32 @@ chart and offers an explicit choice to keep it for comparison. Deletion upgrades
 the sealed archive to schema 3; older versions refuse that schema. Other account
 builds return unavailable for these commands.
 
+The same opt-in build can update a linked chart with the separate write scope.
+The original and replacement inputs are checked for representability; an
+account-bound encrypted draft and mutation ID are persisted before attempting
+the network request. A checked preparation compares the original with the
+server, and its precondition is persisted before the update is sent. The local
+chart is replaced only after a validated acknowledgement. Retry after a lost
+response reuses the saved mutation, precondition and draft. A confirmed conflict
+preserves the draft; the user can retain it as an unlinked local chart while the
+server version stays in the account. Pending updates block deletion. This upgrades
+the sealed archive to schema 4; older versions refuse that schema. These are
+synthetic client tests, not evidence of deployed or device-tested synchronization.
+The baseline comparison covers only fields the mobile archive can represent.
+The server fingerprint protects the interval after preparation, but it does not
+prove that unseen online fields were unchanged before preparation. In particular,
+checked deletion removes the complete online chart. A full baseline or another
+verified concurrency mechanism is required before production deletion.
+
 Synthetic native tests exercise these paths without a real server; Android
 ARM64 compilation does not establish a device test. The current app endpoints
 are fixed to the public VirgoStars service while Android server writes remain
 staging-only, so this code cannot yet create charts against the public backend.
 Before release, provide a reachable verified test environment and App Link,
 validate the native civil-time boundary, implement recovery for rejected
-operations and test interruption and account switching on devices. Editing an
-already linked chart and complete conflict resolution remain unavailable in the
-mobile client. Checked deletion is an experimental path, not production write
+operations and test interruption and account switching on devices. Automated
+bidirectional reconciliation and field-by-field conflict merging are not yet
+implemented. Checked writes are an experimental path, not production write
 synchronization.
 
 Before enabling the Android path:

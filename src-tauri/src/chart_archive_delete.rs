@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 pub(crate) const LIFECYCLE_ENDPOINT:&str="https://api.virgostars.it/chart-sync/v1/chart-lifecycle";
 pub(crate) const MAX_LIFECYCLE_RESPONSE:usize=4096;
 const TIMEOUT:Duration=Duration::from_secs(10);
-const DELETE_SCHEMA:&str="CREATE TABLE chart_sync_delete_outbox (
+pub(super) const DELETE_SCHEMA:&str="CREATE TABLE chart_sync_delete_outbox (
   chart_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_charts(id) ON DELETE RESTRICT,
   profile_ref TEXT NOT NULL, remote_sync_id TEXT NOT NULL, mutation_id TEXT NOT NULL UNIQUE,
   chart_token TEXT NOT NULL, base_account_sync_id TEXT, state TEXT NOT NULL CHECK(state IN ('pending','conflict'))
@@ -32,7 +32,7 @@ struct Applied { contract_version:u8,status:String,sync_id:String,revision:Strin
 #[serde(deny_unknown_fields)]
 struct ServerError { error:String }
 #[derive(Clone,PartialEq,Eq)]
-struct Pending { remote:String,mutation:String,token:String,account:Option<String>,state:String }
+pub(super) struct Pending { remote:String,mutation:String,token:String,account:Option<String>,state:String }
 
 fn valid_token(value:&str)->bool { value.len()==64 && value.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)) }
 fn exact_json(response:&LifecycleResponse)->bool {
@@ -43,13 +43,13 @@ fn valid_revision(value:&str)->bool {
     !value.starts_with('0') && value.bytes().all(|b|b.is_ascii_digit()) && value.parse::<i64>().ok().is_some_and(|n|n>0)
 }
 
-fn stored_chart_matches(connection:&Connection,chart:&ChartRecordV1)->Result<bool,Failure> {
+pub(super) fn stored_chart_matches(connection:&Connection,chart:&ChartRecordV1)->Result<bool,Failure> {
     connection.query_row("SELECT EXISTS(SELECT 1 FROM saved_charts WHERE id=?1 AND name=?2 AND utc_iso=?3 AND time_zone=?4 AND lat_micro=?5 AND lng_micro=?6 AND place_name=?7)",
         params![chart.id,chart.name,chart.utc_iso,chart.time_zone,chart.lat_micro,chart.lng_micro,chart.place_name],|r|r.get(0)).map_err(|e|classify(&e))
 }
 
 /// A pending operation belonging to a different profile is never returned.
-fn context(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:&ChartRecordV1)->Result<(String,Option<Pending>),Failure> {
+pub(super) fn context(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:&ChartRecordV1)->Result<(String,Option<Pending>),Failure> {
     if !valid_id(profile) || !valid_record(chart) {return Err("invalid_request");}
     let _guard=ARCHIVE_LOCK.lock().unwrap_or_else(|p|p.into_inner());
     let session=open_session(paths,keys)?;
@@ -60,7 +60,11 @@ fn context(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:&ChartRecor
         params![chart.id,profile],|r|r.get(0)).optional().map_err(|e|classify(&e))?;
     let remote=remote.ok_or("not_linked")?;
     if !valid_id(&remote) {return Err("archive_corrupt");}
-    let pending=if version==DELETE_SCHEMA_VERSION {
+    if version==UPDATE_SCHEMA_VERSION {
+        let updating:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE chart_id=?1)",[&chart.id],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if updating {return Err("sync_conflict");}
+    }
+    let pending=if version>=DELETE_SCHEMA_VERSION {
         session.connection.query_row("SELECT remote_sync_id,mutation_id,chart_token,base_account_sync_id,state FROM chart_sync_delete_outbox WHERE chart_id=?1 AND profile_ref=?2",
             params![chart.id,profile],|r|Ok(Pending{remote:r.get(0)?,mutation:r.get(1)?,token:r.get(2)?,account:r.get(3)?,state:r.get(4)?}))
             .optional().map_err(|e|classify(&e))?
@@ -78,14 +82,22 @@ fn queue(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:&ChartRecordV
     let tx=session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|classify(&e))?;
     let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
     if version==SYNC_SCHEMA_VERSION {tx.execute_batch(DELETE_SCHEMA).map_err(|e|classify(&e))?;}
-    else if version!=DELETE_SCHEMA_VERSION {return Err("sync_conflict");}
+    else if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION {return Err("sync_conflict");}
     if !stored_chart_matches(&tx,chart)? {return Err("sync_conflict");}
+    if version==UPDATE_SCHEMA_VERSION {
+        let updating:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE chart_id=?1)",[&chart.id],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if updating {return Err("sync_conflict");}
+    }
     let linked:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3)",
         params![chart.id,profile,pending.remote],|r|r.get(0)).map_err(|e|classify(&e))?;
     if !linked {return Err("sync_conflict");}
     let used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE mutation_id=?1 UNION ALL SELECT 1 FROM chart_sync_create_outbox WHERE mutation_id=?1)",
         [&pending.mutation],|r|r.get(0)).map_err(|e|classify(&e))?;
     if used {return Err("sync_conflict");}
+    if version==UPDATE_SCHEMA_VERSION {
+        let used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE mutation_id=?1)",[&pending.mutation],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if used {return Err("sync_conflict");}
+    }
     tx.execute("INSERT INTO chart_sync_delete_outbox VALUES(?1,?2,?3,?4,?5,?6,'pending')",
         params![chart.id,profile,pending.remote,pending.mutation,pending.token,pending.account]).map_err(|_|"sync_conflict")?;
     tx.commit().map_err(|e|classify(&e))?;
@@ -121,7 +133,7 @@ fn cancel_conflict(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart_id:
         let linked:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
         return if linked {Ok(())} else {Err("sync_conflict")};
     }
-    if version!=DELETE_SCHEMA_VERSION {return Err("sync_conflict");}
+    if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION {return Err("sync_conflict");}
     let existing:Option<String>=session.connection.query_row("SELECT state FROM chart_sync_delete_outbox WHERE chart_id=?1 AND profile_ref=?2",params![chart_id,profile],|r|r.get(0)).optional().map_err(|e|classify(&e))?;
     if existing.is_none() {
         let linked:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
@@ -154,6 +166,7 @@ pub(crate) fn delete_for_session<T:LifecycleTransport+crate::android_connected_s
         let body=Zeroizing::new(serde_json::to_string(&serde_json::json!({"operation":"prepareDelete","syncId":remote,"chart":baseline})).map_err(|_|"invalid_request")?);
         let response=transport.post_lifecycle(LIFECYCLE_ENDPOINT,session.bearer(),&body,TIMEOUT,MAX_LIFECYCLE_RESPONSE).map_err(|_|"network")?;
         if response.status==409 && exact_json(&response) {return Err("sync_conflict");}
+        if response.status==404 && exact_json(&response) && serde_json::from_slice::<ServerError>(&response.body).is_ok_and(|error|error.error=="not_found") {return Err("sync_conflict");}
         if response.status!=200 || !exact_json(&response) {return Err("network");}
         let reply:Prepared=serde_json::from_slice(&response.body).map_err(|_|"network")?;
         if reply.contract_version!=1 || reply.sync_id!=remote || !valid_token(&reply.chart_token)
@@ -232,6 +245,7 @@ mod tests {
             let content_type="application/json".to_owned();
             if parsed["operation"]=="prepareDelete" {
                 if self.mode.get()==3 {return Ok(LifecycleResponse{status:409,content_type,body:br#"{"error":"conflict"}"#.to_vec()});}
+                if self.mode.get()==5 {return Ok(LifecycleResponse{status:404,content_type,body:br#"{"error":"not_found"}"#.to_vec()});}
                 if self.mode.get()==4 {return Ok(LifecycleResponse{status:200,content_type,body:format!(r#"{{"contractVersion":1,"syncId":"{REMOTE}","chartToken":"{}"}}"#,"a".repeat(64)).into_bytes()});}
                 return Ok(LifecycleResponse{status:200,content_type,body:format!(r#"{{"contractVersion":1,"syncId":"{REMOTE}","chartToken":"{}","accountSyncId":null}}"#,"a".repeat(64)).into_bytes()});
             }
@@ -269,7 +283,7 @@ mod tests {
     }
     #[test]
     fn stale_or_malformed_preparation_never_queues_or_deletes() {
-        for mode in [3,4] {
+        for mode in [3,4,5] {
             let f=Fixture::new();let server=Server{calls:RefCell::new(vec![]),mode:Cell::new(mode)};let now=Instant::now();let session=session(&server,now);
             assert!(delete_for_session(&f.paths,&f.keys,&session,&server,&f.chart,&f.baseline,||now).is_err());
             assert_eq!(server.calls.borrow().len(),1);

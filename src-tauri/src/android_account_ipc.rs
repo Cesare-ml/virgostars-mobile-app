@@ -279,3 +279,49 @@ pub async fn account_delete(request:AccountDeleteRequest)->AccountCreateReply {
         AccountCreateReply{version:1,status}
     }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
 }
+
+#[derive(Deserialize)]
+#[serde(tag="operation",rename_all="snake_case",deny_unknown_fields)]
+pub enum AccountUpdateRequest {
+    Save {original:ChartRecordV1,baseline:CreatePayload,draft:AccountUpdateDraft},
+    Retry {chart_id:String},
+    Keep {chart_id:String},
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct AccountUpdateDraft {chart:ChartRecordV1,payload:CreatePayload}
+
+#[tauri::command]
+pub async fn account_update(request:AccountUpdateRequest)->AccountCreateReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        let status=(|| {
+            let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+            let folder=no_backup_folder().map_err(|_|"archive_unavailable")?;
+            let paths=crate::chart_archive::ArchivePaths::mobile(&folder);
+            let keys=AndroidKeyStore::new(&folder);
+            match request {
+                AccountUpdateRequest::Save{original,baseline,draft}=>{
+                    let draft=crate::chart_archive::chart_archive_update::Draft{chart:draft.chart,payload:draft.payload};
+                    coordinator.update_chart(&paths,&keys,&AndroidHttpsTransport,&original,&baseline,&draft,Instant::now)?;
+                    Ok("updated")
+                }
+                AccountUpdateRequest::Retry{chart_id}=>{
+                    coordinator.retry_update(&paths,&keys,&AndroidHttpsTransport,&chart_id,Instant::now)?;
+                    Ok("updated")
+                }
+                AccountUpdateRequest::Keep{chart_id}=>{
+                    coordinator.keep_update_conflict(&paths,&keys,&chart_id,Instant::now())?;
+                    Ok("kept")
+                }
+            }
+        })().unwrap_or_else(|error|match error {
+            "authorization"|"sync_conflict"|"update_conflict"|"sync_unconfirmed"|"not_linked"|"not_pending"|"network"|"invalid_request"|"archive_locked"|"archive_full"|"archive_corrupt"|"archive_newer"|"archive_unavailable"=>error,
+            _=>"unavailable",
+        });
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        let status={let _=request;"not_available"};
+        AccountCreateReply{version:1,status}
+    }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
+}
