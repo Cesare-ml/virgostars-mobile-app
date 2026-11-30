@@ -228,6 +228,16 @@ proof of the currently deployed backend's exact state. Bidirectional editing and
 deletion remain unavailable in the mobile app until Android authorization,
 transactional outbox, conflicts and end-to-end behavior are implemented and tested.
 
+An isolated create-payload planner now checks an existing local chart against the
+candidate server's representable fields, retaining the exact UTC instant and an
+explicit retry mutation ID. It refuses empty names, oversized place names,
+subsecond instants, ambiguous civil times and observable time-zone database
+disagreements; it sends no groups and never truncates data. Synthetic tests cover
+these checks. This planner is not wired to the UI, archive, outbox or network;
+the server remains the authority on validity and Android writes remain disabled.
+Its payload and mutation ID must be stored atomically before any future retry,
+and the server's time-zone database may still differ from the device's.
+
 Before enabling the Android path:
 
 1. Define the exact HTTPS App Link, Android package and release/debug signing
