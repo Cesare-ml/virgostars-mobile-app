@@ -127,17 +127,15 @@ after the application and release gates are ready.
   replacement whose verified session or profile does not match. Synthetic
   host tests cover interrupted responses and reopening the file; Android ARM64
   compiles. This is not a process-crash or physical-device test.
-  **It is not wired into login, IPC or Android Keystore.** The backend has a
-  default-off staging candidate for Android refresh credentials. Concurrent
+  The backend has a default-off staging candidate for Android refresh credentials. Concurrent
   login/logout, server revocation, OS lifecycle and real-device behavior must
   be integrated and tested before this can establish persistent sessions.
 - An additional isolated native refresh adapter uses the existing fixed token
   endpoint, bounded HTTPS transport and session verifier. It rejects widened
   scopes, malformed responses, reused replacement tokens and unverifiable
   sessions; an uncertain response leaves the old token in flight. Synthetic
-  tests exercise the adapter and rotation together. It is not wired to login,
-  Keystore provisioning, logout or account IPC, and has not been exercised
-  against a staging server or a real account.
+  tests exercise the adapter and rotation together. The adapter has not been
+  exercised against a staging server or a real account.
 - An isolated native lifecycle now requests a persistent read-only grant on
   initial PKCE exchange, verifies the profile before storing the credential,
   and refuses to replace an existing credential. A dedicated key can be
@@ -150,14 +148,25 @@ after the application and release gates are ready.
   while a credential exists, and blocks resume while disconnection is pending.
   Synthetic threaded tests exercise logout during an in-flight resume; it
   waits for rotation, revokes the replacement, and leaves no connected session.
-  This mode is not connected to Android Keystore, IPC or an actual staging
-  service. On a successful token response, the first exchange now stores an
+  On a successful token response, the first exchange now stores an
   encrypted revocation-pending credential before session verification. If
   verification or the subsequent write fails, a later disconnect can revoke
   it; if the provisional write itself fails, the client attempts immediate
   revocation. Lost token responses, process interruption before that write,
   and failed or uncertain immediate revocation can still leave orphaned server
   grants. Operating-system lifecycle and physical-device behavior remain open.
+- A separate default-off `android-persistent-account-experimental` feature now
+  connects this coordinator to a dedicated Android Keystore-wrapped key and
+  the opt-in account IPC. After restart the interface reports a restorable
+  account and requires explicit resume; status queries do not rotate tokens.
+  An ambiguous rotation or disconnect exposes a recovery state with an explicit
+  revocation retry before a new login. Tokens and callback URLs remain native.
+  The existing `android-account-ui-experimental` feature retains its temporary
+  session behavior. Both modes remain read-only: neither imports account charts
+  into the editable archive nor synchronizes edits and deletions. The new mode
+  has passed synthetic tests and ARM64 compilation, but no real-account,
+  staging, Keystore lifecycle, OS-restart or device test; it uses the existing
+  fixed service endpoints and does not activate the backend in production.
 - The opt-in `npm run android:app-link:prepare` command patches only a compatible
   local Tauri-generated Android project with the candidate callback
   `https://virgostars.it/android/oauth/callback`. The Activity takes matching
@@ -187,6 +196,10 @@ after the application and release gates are ready.
   `npm run android:app-link:prepare`, then run
   `npx tauri android build --debug --target x86_64 --apk --features android-account-ui-experimental --config src-tauri/tauri.android-account-experimental.conf.json`.
   The APK uses local private glyphs and is not cleared for distribution.
+  To compile the separate persistent test path, replace the feature with
+  `android-persistent-account-experimental`. It still targets the fixed
+  service origin and requires separately enabled server support and verified
+  Android App Links; compiling it does not enable those dependencies.
 
 ## Login and sync: remaining implementation
 
