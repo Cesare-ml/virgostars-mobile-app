@@ -58,12 +58,28 @@ impl AndroidLoginAttempt {
         Self::with_secrets(consent, redirect, now, random_secret()?, random_secret()?)
     }
 
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn new_with_create(consent: &str, redirect: &str, now: Instant) -> Result<Self, ()> {
+        Self::with_secrets_mode(consent, redirect, now, random_secret()?, random_secret()?, true)
+    }
+
     fn with_secrets(
+        consent: &str,
+        redirect: &str,
+        now: Instant,
+        state: Zeroizing<String>,
+        verifier: Zeroizing<String>,
+    ) -> Result<Self, ()> {
+        Self::with_secrets_mode(consent, redirect, now, state, verifier, false)
+    }
+
+    fn with_secrets_mode(
         consent: &str,
         redirect: &str,
         now: Instant,
         mut state: Zeroizing<String>,
         verifier: Zeroizing<String>,
+        request_create: bool,
     ) -> Result<Self, ()> {
         let page = Url::parse(consent).map_err(|_| ())?;
         if consent.len() > 512
@@ -85,6 +101,7 @@ impl AndroidLoginAttempt {
             .append_pair("code_challenge", &challenge(&verifier))
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state);
+        if request_create { fields.append_pair("request_charts_write", "true"); }
         let fields = Zeroizing::new(fields.finish());
         let browser_url = Zeroizing::new(format!("{consent}#{}", fields.as_str()));
         let callback = PendingAndroidCallback::new(redirect, std::mem::take(&mut *state), now)?;
@@ -206,6 +223,19 @@ mod tests {
         assert_eq!(approved.verifier.as_str(), value('v'));
         assert_eq!(approved.redirect, REDIRECT);
         assert!(attempt.accept(&callback, now).is_err());
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn create_permission_is_requested_separately_in_the_browser() {
+        let now=Instant::now();
+        let mut attempt=AndroidLoginAttempt::new_with_create(PAGE,REDIRECT,now).unwrap();
+        let url=attempt.take_browser_url(now).unwrap();
+        let fields:HashMap<_,_>=form_urlencoded::parse(url.split_once('#').unwrap().1.as_bytes()).into_owned().collect();
+        assert_eq!(fields.get("request_charts_write").map(String::as_str),Some("true"));
+        assert!(!fields.contains_key("request_groups_write"));
+        assert!(!fields.contains_key("request_charts_manage"));
+        assert!(!fields.contains_key("request_notes"));
     }
 
     #[test]

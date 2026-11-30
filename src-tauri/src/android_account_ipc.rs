@@ -11,6 +11,8 @@ use crate::android_system_browser::AndroidSystemBrowser;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 use std::time::Instant;
+use crate::chart_archive::ChartRecordV1;
+use crate::chart_archive::chart_archive_sync::CreatePayload;
 
 const CONSENT: &str = "https://virgostars.it/collega-dispositivo";
 const CALLBACK: &str = "https://virgostars.it/android/oauth/callback";
@@ -210,4 +212,32 @@ pub async fn account_control(operation: AccountOperation) -> AccountReply {
     tauri::async_runtime::spawn_blocking(move || execute(operation))
         .await
         .unwrap_or_else(|_| reply("unavailable", None))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountCreateRequest { chart:ChartRecordV1, payload:CreatePayload }
+
+#[derive(Serialize)]
+pub struct AccountCreateReply { version:u8, status:&'static str }
+
+#[tauri::command]
+pub async fn account_create(request:Option<AccountCreateRequest>) -> AccountCreateReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature = "android-write-sync-experimental")]
+        let status = (|| {
+            let coordinator=ACCOUNT.get_or_init(|| LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+            let Some(request)=request else { return Ok(if coordinator.can_create_chart(Instant::now()) {"available"} else {"not_available"}); };
+            let folder=no_backup_folder().map_err(|_| "archive_unavailable")?;
+            coordinator.create_chart(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),
+                &AndroidHttpsTransport,&request.chart,&request.payload,Instant::now)?;
+            Ok::<_,&'static str>("created")
+        })().unwrap_or_else(|error| match error {
+            "authorization"|"sync_conflict"|"sync_unconfirmed"|"invalid_request"|"archive_locked"|"archive_full"|"archive_corrupt"|"archive_newer"|"archive_unavailable" => error,
+            _ => "unavailable",
+        });
+        #[cfg(not(feature = "android-write-sync-experimental"))]
+        let status = { let _=request; "not_available" };
+        AccountCreateReply{version:1,status}
+    }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
 }

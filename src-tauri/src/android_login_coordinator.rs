@@ -161,8 +161,12 @@ impl LoginCoordinator {
         if !matches!(*state, State::Idle) {
             return Err(CoordinatorError::Busy);
         }
-        let mut attempt = AndroidLoginAttempt::new(&self.consent, &self.redirect, now)
-            .map_err(|_| CoordinatorError::Unavailable)?;
+        #[cfg(feature = "android-write-sync-experimental")]
+        let attempt = if self.persistent { AndroidLoginAttempt::new_with_create(&self.consent,&self.redirect,now) }
+            else { AndroidLoginAttempt::new(&self.consent,&self.redirect,now) };
+        #[cfg(not(feature = "android-write-sync-experimental"))]
+        let attempt = AndroidLoginAttempt::new(&self.consent,&self.redirect,now);
+        let mut attempt = attempt.map_err(|_| CoordinatorError::Unavailable)?;
         let url = attempt
             .take_browser_url(now)
             .map_err(|_| CoordinatorError::Unavailable)?;
@@ -407,6 +411,29 @@ impl LoginCoordinator {
         }
         result
     }
+
+    /// Serialize sending with logout/account switching. An existing pending
+    /// operation always wins over a fresh WebView-provided mutation ID.
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn can_create_chart(&self,now:Instant) -> bool {
+        self.state.lock().ok().is_some_and(|state| matches!(&*state,State::Connected(session)
+            if session.scope()==TokenScope::ReadAndChartWrite && session.remaining_seconds(now)>0))
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn create_chart<T: crate::chart_archive::chart_archive_sync::CreateTransport + SessionTransport>(
+        &self, paths:&crate::chart_archive::ArchivePaths, keys:&dyn KeyStore, transport:&T,
+        chart:&crate::chart_archive::ChartRecordV1, payload:&crate::chart_archive::chart_archive_sync::CreatePayload,
+        now:impl Fn()->Instant,
+    ) -> Result<(), &'static str> {
+        use crate::chart_archive::chart_archive_sync::{enqueue_for_session,pending_for_session,send_pending};
+        let state=self.state.lock().map_err(|_| "unavailable")?;
+        let State::Connected(session)=&*state else { return Err("authorization"); };
+        let pending=pending_for_session(paths,keys,session,now(),&chart.id)?;
+        let chosen=pending.as_ref().unwrap_or(payload);
+        enqueue_for_session(paths,keys,session,now(),chart,chosen)?;
+        send_pending(paths,keys,session,transport,&chart.id,now)
+    }
 }
 fn map_refresh(error: RefreshError) -> CoordinatorError {
     match error {
@@ -543,8 +570,9 @@ mod tests {
             } else {
                 self.profile
             };
+            let scope=if self.write_scope {"chart_sync:read chart_sync:charts:write"} else {"chart_sync:read"};
             Ok(SessionResponse {status:200,content_type:"application/json".into(),body:format!(
-                r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read","profileRef":"{profile}"}}"#).into_bytes()})
+                r#"{{"contractVersion":1,"status":"active","scope":"{scope}","profileRef":"{profile}"}}"#).into_bytes()})
         }
     }
     impl SnapshotTransport for Transport {
@@ -616,6 +644,64 @@ mod tests {
             profile_changed: false,
         };
         (browser, transport, callback)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn coordinator_retries_original_persisted_creation_after_lost_response() {
+        use crate::android_token_exchange::UnverifiedGrant;
+        use crate::chart_archive::{self,ArchivePaths,ArchiveRequestV1,ChartRecordV1};
+        use crate::chart_archive::chart_archive_sync::{CreatePayload,CreateResponse,CreateTransport};
+        struct Server { bodies:RefCell<Vec<String>> }
+        impl SessionTransport for Server {
+            fn get_session(&self,_:&str,_:&str,_:Duration,_:usize)->Result<SessionResponse,()> {
+                Ok(SessionResponse{status:200,content_type:"application/json".into(),body:format!(
+                    r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read chart_sync:charts:write","profileRef":"{PROFILE}"}}"#).into_bytes()})
+            }
+        }
+        impl CreateTransport for Server {
+            fn post_create(&self,_:&str,_:&str,body:&str,_:Duration,_:usize)->Result<CreateResponse,()> {
+                let mut sent=self.bodies.borrow_mut(); sent.push(body.to_owned());
+                if sent.len()==1 { return Err(()); }
+                Ok(CreateResponse{status:200,content_type:"application/json".into(),
+                    body:br#"{"contractVersion":1,"status":"replayed","syncId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","revision":"1"}"#.to_vec()})
+            }
+        }
+        let fixture=Fixture::new(); let paths=ArchivePaths::in_folder(&fixture.0); let keys=FakeKeyStore::empty();
+        let chart=ChartRecordV1{id:"11111111-1111-4111-8111-111111111111".into(),name:"Fictional".into(),utc_iso:"2001-02-03T04:05:06.000Z".into(),
+            time_zone:"UTC".into(),lat_micro:0,lng_micro:0,place_name:String::new()};
+        let save=ArchiveRequestV1{protocol_version:1,operation:"save".into(),chart:Some(chart.clone()),id:None};
+        assert_eq!(chart_archive::handle(&paths,&keys,&save,123).status,"ok");
+        let payload=|mutation:&str| -> CreatePayload { serde_json::from_value(serde_json::json!({"mutationId":mutation,"name":"Fictional",
+            "localDate":"2001-02-03","localTime":"04:05:06","timeUnknown":false,"utcIso":"2001-02-03T04:05:06.000Z",
+            "timeZone":"UTC","latMicro":0,"lngMicro":0,"placeName":"","groups":[]})).unwrap() };
+        let server=Server{bodies:RefCell::new(vec![])}; let now=Instant::now();
+        let session=android_connected_session::verify(&server,UnverifiedGrant::synthetic(TokenScope::ReadAndChartWrite,now+Duration::from_secs(60)),||now).ok().unwrap();
+        let coordinator=LoginCoordinator::new_persistent(CONSENT,REDIRECT);
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(session));
+        assert!(coordinator.can_create_chart(now));
+        assert_eq!(coordinator.create_chart(&paths,&keys,&server,&chart,&payload("22222222-2222-4222-8222-222222222222"),||now),Err("sync_unconfirmed"));
+        assert_eq!(coordinator.create_chart(&paths,&keys,&server,&chart,&payload("33333333-3333-4333-8333-333333333333"),||now),Ok(()));
+        let sent=server.bodies.borrow(); assert_eq!(sent.len(),2); assert_eq!(sent[0],sent[1]);
+        assert!(sent[1].contains("22222222-2222-4222-8222-222222222222"));
+        assert_eq!(chart_archive::handle(&paths,&keys,&save,124).status,"sync_locked");
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn persistent_login_requests_create_and_verifies_the_approved_write_scope() {
+        use crate::android_refresh_store::EncryptedRefreshStore;
+        let now=Instant::now(); let fixture=Fixture::new(); let keys=FakeKeyStore::empty();
+        let store=EncryptedRefreshStore::new(&fixture.0,&keys); store.provision_key().unwrap();
+        let coordinator=LoginCoordinator::new_persistent(CONSENT,REDIRECT); let browser=Browser::new();
+        coordinator.begin_persistent(&browser,&store,now).unwrap();
+        let fields=browser.fields(); assert_eq!(fields.get("request_charts_write").map(String::as_str),Some("true"));
+        let callback=format!("{REDIRECT}?code={}&state={}","c".repeat(43),fields["state"]);
+        let server=Transport{challenge:fields["code_challenge"].clone(),profile:PROFILE,snapshot_sequence:Cell::new(1),
+            snapshot_status:Cell::new(200),recheck_status:Cell::new(200),write_scope:true,session_calls:Cell::new(0),reject_recheck:false,profile_changed:false};
+        coordinator.accept_persistent(&callback,&store,&server,||now).unwrap();
+        assert!(coordinator.can_create_chart(now));
+        assert!(!coordinator.can_create_chart(now+Duration::from_secs(300)));
     }
 
     #[test]
