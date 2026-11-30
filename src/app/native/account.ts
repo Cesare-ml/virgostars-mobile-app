@@ -5,7 +5,7 @@ import {requestAccountDelete,type AccountDeleteRequest,type AccountDeleteStatus}
 import {requestAccountUpdate,type AccountUpdateRequest,type AccountUpdateStatus} from './account-update-contract';
 import {requestAccountReconcile,type ReconcileResult} from './account-reconcile-contract';
 import {requestAccountInbound,type InboundResult} from './account-inbound-contract';
-import {requestConflictView,requestAcceptRemote,requestMergeConflict,type ConflictViewResult,type AcceptRemoteStatus,type MergeConflictRequest,type MergeConflictStatus} from './account-conflict-contract';
+import {requestConflictView,requestAcceptRemote,requestMergeConflict,requestKeepMissing,type ConflictViewResult,type AcceptRemoteStatus,type MergeConflictRequest,type MergeConflictStatus,type KeepMissingStatus} from './account-conflict-contract';
 import {validChartRecord} from './chart-archive-contract';
 
 export function accountOperation(operation:AccountOperation):Promise<AccountResult> {
@@ -35,4 +35,7 @@ export function accountAcceptRemote(chartId:string,reviewToken:string):Promise<A
 }
 export function accountMergeConflict(request:MergeConflictRequest):Promise<MergeConflictStatus> {
   return requestMergeConflict({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},request);
+}
+export function accountKeepMissing(chartId:string,remoteId:string):Promise<KeepMissingStatus> {
+  return requestKeepMissing({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},chartId,remoteId);
 }

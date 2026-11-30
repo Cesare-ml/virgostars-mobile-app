@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {requestConflictView,requestAcceptRemote,requestMergeConflict} from '../src/app/native/account-conflict-contract.ts';
+import {requestConflictView,requestAcceptRemote,requestMergeConflict,requestKeepMissing} from '../src/app/native/account-conflict-contract.ts';
 import {validChartRecord} from '../src/app/native/chart-archive-contract.ts';
 
 const id='11111111-1111-4111-8111-111111111111',remoteId='22222222-2222-4222-8222-222222222222',token='a'.repeat(64);
@@ -8,6 +8,13 @@ const draft={id,name:'Bozza',utcIso:'2001-02-03T04:05:06.000Z',timeZone:'UTC',la
 const remote={id:remoteId,name:'Online',localDate:'2001-02-03',localTime:'04:05:06',timeZone:'UTC',placeMode:'manual',placeName:'',latitude:0,longitude:0,revision:2};
 const view={chartId:id,draft,remote,reviewToken:token};
 const transport=value=>({isNative:()=>true,invoke:async()=>value});
+
+test('keeping a missing chart validates ids and treats a lost reply as unconfirmed',async()=>{
+  assert.equal(await requestKeepMissing(transport({version:1,status:'kept'}),id,remoteId),'kept');
+  assert.equal(await requestKeepMissing(transport({version:1,status:'kept',extra:true}),id,remoteId),'sync_unconfirmed');
+  assert.equal(await requestKeepMissing({isNative:()=>true,invoke:async()=>{throw Error('lost')}},id,remoteId),'sync_unconfirmed');
+  assert.equal(await requestKeepMissing(transport({}),'invalid',remoteId),'invalid_request');
+});
 
 test('conflict review requires matching chart, bounded remote fields and exact review token',async()=>{
   assert.equal((await requestConflictView(transport({version:1,status:'ok',view}),id,validChartRecord)).kind,'ready');

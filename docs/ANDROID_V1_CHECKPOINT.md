@@ -304,6 +304,12 @@ is not treated as an authenticated deletion. The scan is bounded and advances
 across passes. It neither imports remote-only charts nor supplies a complete
 conflict resolution workflow or account-isolated offline storage.
 
+For a linked chart absent from the verified snapshot, the user can explicitly
+keep the existing chart on the device and unlink it. The operation revalidates
+the session, profile, snapshot, link and local record, and refuses to discard
+pending work. It does not delete anything online or locally, and a lost reply
+is reported as unconfirmed. Snapshot absence is still not an automatic deletion.
+
 For a confirmed queued update conflict, the experimental archive can fetch a
 fresh authenticated snapshot and display the retained local draft beside the
 online fields. The user may keep the draft as a separate local chart or choose

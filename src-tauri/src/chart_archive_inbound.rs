@@ -407,6 +407,39 @@ fn apply(
     persist(paths, keys, &archive.connection)
 }
 
+/// Keep a missing remote chart as a device-local chart. This only removes the
+/// link; it never deletes the local record or an outstanding mutation.
+pub(crate) fn keep_missing<T: SessionTransport>(
+    paths: &ArchivePaths, keys: &dyn KeyStore, session: &VerifiedSession,
+    snapshot: &VerifiedSnapshot, transport: &T, id: &str, remote_id: &str,
+    now: impl Fn() -> Instant,
+) -> Result<(), Failure> {
+    if !valid_id(id) || !valid_id(remote_id) { return Err("invalid_request"); }
+    let profile = session.profile_ref();
+    if session.remaining_seconds(now()) == 0 || snapshot.profile_ref() != profile { return Err("authorization"); }
+    if snapshot.remote_charts().map_err(|_| "unavailable")?.iter().any(|chart| chart.id == remote_id) {
+        return Err("review_changed");
+    }
+    let link = links(paths, keys, profile)?.into_iter()
+        .find(|link| link.id == id && link.remote == remote_id).ok_or("review_changed")?;
+    if link.pending { return Err("sync_conflict"); }
+    android_connected_session::revalidate(transport, session, &now).map_err(|_| "authorization")?;
+    let _guard = ARCHIVE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut archive = open_session(paths, keys)?;
+    let tx = archive.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| classify(&e))?;
+    let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| classify(&e))?;
+    if !stored_chart_matches(&tx, &link.chart)? { return Err("review_changed"); }
+    let create: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1)", [id], |r| r.get(0)).map_err(|e| classify(&e))?;
+    let delete = version >= DELETE_SCHEMA_VERSION && tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_delete_outbox WHERE chart_id=?1)", [id], |r| r.get::<_,bool>(0)).map_err(|e| classify(&e))?;
+    let update = version >= UPDATE_SCHEMA_VERSION && tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE chart_id=?1)", [id], |r| r.get::<_,bool>(0)).map_err(|e| classify(&e))?;
+    if create || delete || update { return Err("sync_conflict"); }
+    let removed = tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3", params![id,profile,remote_id]).map_err(|e| classify(&e))?;
+    if removed != 1 { return Err("review_changed"); }
+    if session.remaining_seconds(now()) == 0 { return Err("authorization"); }
+    tx.commit().map_err(|e| classify(&e))?;
+    persist(paths, keys, &archive.connection).map_err(|_| "sync_unconfirmed")
+}
+
 /// Applies the reviewed server version only after another exact server check.
 /// The old draft is removed atomically with the local replacement; a pending
 /// or unconfirmed mutation is never discarded by this operation.
@@ -938,6 +971,31 @@ mod tests {
             )
             .unwrap();
         persist(&f.paths, &f.keys, &archive.connection).unwrap();
+    }
+    #[test]
+    fn keeping_missing_chart_requires_current_owner_and_retains_record() {
+        let f=Fixture::new(); let server=server(0); let now=Instant::now(); let session=session(&server,now);
+        assert!(matches!(keep_missing(&f.paths,&f.keys,&session,&snapshot(OTHER,vec![]),&server,LOCAL,REMOTE,||now),Err("authorization")));
+        assert!(matches!(keep_missing(&f.paths,&f.keys,&session,&snapshot(PROFILE,vec![remote()]),&server,LOCAL,REMOTE,||now),Err("review_changed")));
+        assert!(matches!(keep_missing(&f.paths,&f.keys,&session,&snapshot(PROFILE,vec![]),&server,LOCAL,OTHER,||now),Err("review_changed")));
+        fs::create_dir(&f.paths.staging).unwrap();
+        assert!(matches!(keep_missing(&f.paths,&f.keys,&session,&snapshot(PROFILE,vec![]),&server,LOCAL,REMOTE,||now),Err("sync_unconfirmed")));
+        fs::remove_dir(&f.paths.staging).unwrap();
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
+        assert_eq!(keep_missing(&f.paths,&f.keys,&session,&snapshot(PROFILE,vec![]),&server,LOCAL,REMOTE,||now),Ok(()));
+        assert!(links(&f.paths,&f.keys,PROFILE).unwrap().is_empty());
+        assert!(stored_chart_matches(&open_session(&f.paths,&f.keys).unwrap().connection,&chart()).unwrap());
+    }
+    #[test]
+    fn keeping_missing_never_discards_a_pending_mutation_or_a_revoked_session() {
+        let f=Fixture::new(); set_conflict(&f,"pending"); let first_server=server(0); let now=Instant::now(); let first_session=session(&first_server,now);
+        assert!(matches!(keep_missing(&f.paths,&f.keys,&first_session,&snapshot(PROFILE,vec![]),&first_server,LOCAL,REMOTE,||now),Err("sync_conflict")));
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
+        let f=Fixture::new(); let server=server(3); let session=session(&server,now);
+        // Simulate a revocation at the fresh authorization check.
+        server.sessions.set(2);
+        assert!(matches!(keep_missing(&f.paths,&f.keys,&session,&snapshot(PROFILE,vec![]),&server,LOCAL,REMOTE,||now),Err("authorization")));
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
     }
     #[test]
     fn confirmed_remote_change_updates_only_linked_owner_and_uses_exact_baseline() {
