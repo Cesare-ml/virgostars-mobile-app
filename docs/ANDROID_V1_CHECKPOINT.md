@@ -284,7 +284,8 @@ While a verified account session is active and the app is in the foreground, a
 bounded reconciliation pass retries persisted creates, updates and prepared
 deletions before refreshing the remote snapshot. It uses the original encrypted
 mutation and stops after an uncertain network result; conflicts remain stored
-and are surfaced for an explicit choice. The report is profile-bound and calls
+and each reported conflict is surfaced independently for an explicit choice.
+The report is profile-bound and calls
 out work for which the current session lacks permission. Passes are retried on
 connection/foreground and on a timer; they do not run while the app is closed.
 The app also attempts to resume a previously consented persistent session when

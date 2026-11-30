@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile,accountApplySnapshot,accountConflictView,accountAcceptRemote,accountMergeConflict,accountKeepMissing} from './native/account';
 import type {AccountUpdateStatus} from './native/account-update-contract';
 import type {InboundConflict} from './native/account-inbound-contract';
+import {updateConflictList,type SyncConflict} from './native/account-reconcile-contract';
 import type {ConflictView} from './native/account-conflict-contract';
 import {planAccountChartCreate} from './astro/account-chart-create';
 import {planConflictMerge,type ConflictChoice} from './astro/account-conflict-merge';
@@ -133,7 +134,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly accountInboundNotice=signal('');
   readonly accountInboundConflicts=signal<readonly InboundConflict[]>([]);
   readonly pendingKeepMissing=signal<string|null>(null);
-  readonly accountUpdateConflict=signal<string|null>(null);
+  readonly accountConflicts=signal<readonly SyncConflict[]>([]);
   readonly accountConflictReview=signal<ConflictView|null>(null);
   readonly pendingAcceptRemote=signal<string|null>(null);
   readonly pendingConflictMerge=signal<string|null>(null);
@@ -141,7 +142,6 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly conflictTimeChoice=signal<ConflictChoice>('local');
   readonly conflictPlaceChoice=signal<ConflictChoice>('local');
   readonly pendingAccountDelete=signal<string|null>(null);
-  readonly accountDeleteConflict=signal<string|null>(null);
   readonly accountDeleteNotice=signal('');
   readonly accountError=signal<AccountFailure|null>(null);
   readonly accountCharts=signal<readonly AccountChart[]>([]);
@@ -176,7 +176,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') this.clearAccountView();
-    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
+    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
     try {
       if(operation==='sync' && this.accountState()==='connected') {
         const reconciliation=await accountReconcile();
@@ -185,8 +185,7 @@ export class AppComponent implements OnInit, OnDestroy {
           const report=reconciliation.report,it=this.locale()==='it';
           this.accountNextDelay=report.interrupted ? 60_000 : report.pending ? 45_000 : 300_000;
           const update=report.conflicts.find(item=>item.kind==='update'),deletion=report.conflicts.find(item=>item.kind==='delete');
-          if(update) this.accountUpdateConflict.set(update.chartId);
-          if(deletion) this.accountDeleteConflict.set(deletion.chartId);
+          this.accountConflicts.set(report.conflicts);
           if((update && !this.accountCanCreate()) || (deletion && !this.accountCanManage())) this.accountSyncNotice.set(it?'Ricollega l’account con i permessi necessari per risolvere i conflitti.':'Reconnect the account with the required permissions to resolve conflicts.');
           else if(report.conflicts.length || report.moreConflicts) this.accountSyncNotice.set(it?'Alcune modifiche richiedono una scelta nell’archivio.':'Some changes need a choice in the library.');
           else if(report.blocked) this.accountSyncNotice.set(it?'Alcune operazioni attendono il permesso dell’account.':'Some operations are waiting for account permission.');
@@ -198,11 +197,11 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       const result=await accountOperation(operation);
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result.kind==='not_available') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();return;}
+      if(result.kind==='not_available') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.clearAccountView();return;}
       if(result.kind==='failure') {
         this.accountError.set(result.reason);
         if(operation==='sync') this.clearAccountView();
-        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
+        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
         return;
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
@@ -239,7 +238,7 @@ export class AppComponent implements OnInit, OnDestroy {
         }
         this.accountSynced.set(true);
       }
-      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
+      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.clearAccountView();}
       if(result.status==='connected' && operation!=='sync') this.scheduleAccountSync(1000);
       if(result.status==='resume_available' && (operation==='status' || operation==='sync') && !document.hidden) queueMicrotask(()=>{
         if(!this.destroyed && !document.hidden && this.accountState()==='resume_available' && !this.accountBusy()) void this.accountAction('resume');
@@ -289,11 +288,11 @@ export class AppComponent implements OnInit, OnDestroy {
       const result=await accountDelete({operation:'delete',chart:{id,name,utcIso,timeZone,latMicro,lngMicro,placeName},baseline:plan.payload});
       if(this.destroyed || epoch!==this.accountEpoch) return;
       if(result==='deleted') {
-        this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+        this.pendingAccountDelete.set(null);this.setAccountConflict(id,'delete',false);this.accountSynced.set(false);this.accountCharts.set([]);
         this.forgetDeletedChart(id);await this.refreshArchive();
         this.accountDeleteNotice.set(it?'Tema eliminato dall’account e dall’archivio.':'Chart deleted from the account and archive.');
       } else if(result==='sync_conflict') {
-        this.accountDeleteConflict.set(id);this.accountDeleteNotice.set(it?'Eliminazione non consentita: il tema online potrebbe essere cambiato, contenere dati non mostrati o essere il tema account. Nessun dato locale è stato eliminato.':'Deletion was blocked: the online chart may have changed, contain unseen data or be the account chart. No local data was deleted.');
+        this.setAccountConflict(id,'delete',true);this.accountDeleteNotice.set(it?'Eliminazione non consentita: il tema online potrebbe essere cambiato, contenere dati non mostrati o essere il tema account. Nessun dato locale è stato eliminato.':'Deletion was blocked: the online chart may have changed, contain unseen data or be the account chart. No local data was deleted.');
       } else if(result==='sync_unconfirmed') {
         this.uncertainArchiveDelete=id;await this.refreshArchive();
         const current=this.archiveState();
@@ -307,12 +306,12 @@ export class AppComponent implements OnInit, OnDestroy {
     } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
   }
   async keepAccountDeleteConflict(id:string):Promise<void> {
-    if(this.accountBusy() || this.accountDeleteConflict()!==id || !this.accountCanManage()) return;
+    if(this.accountBusy() || !this.hasAccountConflict(id,'delete') || !this.accountCanManage()) return;
     const epoch=++this.accountEpoch;this.accountBusy.set(true);
     try {
       const result=await accountDelete({operation:'keep',chart_id:id});
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result==='kept') {this.accountDeleteConflict.set(null);this.pendingAccountDelete.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+      if(result==='kept') {this.setAccountConflict(id,'delete',false);this.pendingAccountDelete.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
         this.accountDeleteNotice.set(this.locale()==='it'?'Tema locale conservato. Aggiorna i temi online per confrontare le versioni.':'Local chart retained. Refresh online charts to compare the versions.');}
       else this.accountDeleteNotice.set(this.locale()==='it'?'Impossibile conservare la scelta. Riprova.':'Unable to retain the choice. Retry.');
     } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
@@ -320,13 +319,13 @@ export class AppComponent implements OnInit, OnDestroy {
   private async showAccountUpdateResult(result:AccountUpdateStatus,id:string):Promise<void> {
     const it=this.locale()==='it';
     if(result==='updated') {
-      this.accountUpdateConflict.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+      this.setAccountConflict(id,'update',false);this.accountSynced.set(false);this.accountCharts.set([]);
       this.accountUpdateNotice.set(it?'Modifica sincronizzata.':'Change synchronized.');
     } else if(result==='update_conflict') {
-      this.accountUpdateConflict.set(id);
+      this.setAccountConflict(id,'update',true);
       this.accountUpdateNotice.set(it?'La versione online è cambiata. La bozza resta conservata: puoi mantenerla come tema locale separato.':'The online version changed. Your draft is retained: you can keep it as a separate local chart.');
     } else if(result==='kept') {
-      this.accountUpdateConflict.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+      this.setAccountConflict(id,'update',false);this.accountSynced.set(false);this.accountCharts.set([]);
       this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
       this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
       this.accountUpdateNotice.set(it?'Bozza conservata come tema locale separato. Il tema online resta disponibile nell’account.':'Draft retained as a separate local chart. The online chart remains in your account.');
@@ -343,6 +342,10 @@ export class AppComponent implements OnInit, OnDestroy {
     finally {this.accountBusy.set(false);this.wakeAccountSync();}
   }
   inboundConflict(id:string):InboundConflict|undefined {return this.accountInboundConflicts().find(item=>item.chartId===id);}
+  hasAccountConflict(id:string,kind:SyncConflict['kind']):boolean {return this.accountConflicts().some(item=>item.chartId===id && item.kind===kind);}
+  private setAccountConflict(id:string,kind:SyncConflict['kind'],present:boolean):void {
+    this.accountConflicts.update(items=>updateConflictList(items,id,kind,present));
+  }
   async keepMissingChart(id:string):Promise<void> {
     const item=this.inboundConflict(id);
     if(this.accountBusy() || this.archiveBusy() || this.accountState()!=='connected' || document.hidden ||
@@ -363,13 +366,13 @@ export class AppComponent implements OnInit, OnDestroy {
     const conflict=this.inboundConflict(id);return conflict && this.accountSynced()?this.accountCharts().find(item=>item.id===conflict.remoteId):undefined;
   }
   async keepAccountUpdateConflict(id:string):Promise<void> {
-    if(this.accountBusy() || this.archiveBusy() || this.accountUpdateConflict()!==id) return;
+    if(this.accountBusy() || this.archiveBusy() || !this.hasAccountConflict(id,'update')) return;
     const epoch=++this.accountEpoch;this.accountBusy.set(true);
     try {const result=await accountUpdate({operation:'keep',chart_id:id});if(!this.destroyed && epoch===this.accountEpoch) await this.showAccountUpdateResult(result,id);}
     finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
   }
   async reviewAccountConflict(id:string):Promise<void> {
-    if(this.accountBusy() || this.archiveBusy() || this.accountUpdateConflict()!==id || this.accountState()!=='connected' || document.hidden) return;
+    if(this.accountBusy() || this.archiveBusy() || !this.hasAccountConflict(id,'update') || this.accountState()!=='connected' || document.hidden) return;
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
     try {
       const fresh=await accountOperation('sync');
@@ -390,7 +393,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const result=await accountAcceptRemote(id,view.reviewToken);
       if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
       if(result==='accepted') {
-        this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
+        this.setAccountConflict(id,'update',false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);
         if(!view.remote) this.forgetDeletedChart(id);
         else {
           if(this.activeArchiveId()===id) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
@@ -409,7 +412,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if(result==='sync_unconfirmed' && !this.destroyed && epoch===this.accountEpoch && !document.hidden) {
         const remaining=await accountConflictView(id);
         if(!this.destroyed && epoch===this.accountEpoch && remaining.kind==='not_conflict') {
-          this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);
+          this.setAccountConflict(id,'update',false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);
           this.accountUpdateNotice.set(this.locale()==='it'?'Nessun conflitto in attesa: verifica i dati nell’archivio.':'No conflict remains pending; check the library.');
         }
       }
@@ -434,7 +437,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const result=await accountMergeConflict({chartId:id,reviewToken:view.reviewToken,chart:plan.chart,payload:plan.payload});
       if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
       if(result==='queued') {
-        this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);this.pendingAcceptRemote.set(null);
+        this.setAccountConflict(id,'update',false);this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);this.pendingAcceptRemote.set(null);
         if(this.activeArchiveId()===id) {this.activeArchiveId.set(null);this.activeArchiveBaseline=null;}
         if(this.archivedOverlayId()===id) {this.archivedOverlayId.set('');this.overlay.set(null);}
         this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));
@@ -447,7 +450,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if(result==='sync_unconfirmed' && !this.destroyed && epoch===this.accountEpoch && !document.hidden) {
         const remaining=await accountConflictView(id);
         if(!this.destroyed && epoch===this.accountEpoch && remaining.kind==='not_conflict') {
-          this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);
+          this.setAccountConflict(id,'update',false);this.accountConflictReview.set(null);this.pendingConflictMerge.set(null);
           this.accountUpdateNotice.set(this.locale()==='it'?'La scelta potrebbe essere in attesa: verifica lo stato nell’archivio.':'The selection may be pending; check its status in the library.');
         }
       }

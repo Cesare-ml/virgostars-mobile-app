@@ -5,6 +5,11 @@ export type ReconcileReport=Readonly<{attempted:number;completed:number;pending:
   conflicts:readonly SyncConflict[];moreConflicts:boolean;interrupted:boolean}>;
 export type ReconcileResult=Readonly<{kind:'ready';report:ReconcileReport}>|
   Readonly<{kind:'authorization'|'unavailable'|'not_available'}>;
+/** Local UI changes must never hide a different chart's pending conflict. */
+export function updateConflictList(conflicts:readonly SyncConflict[],chartId:string,kind:SyncConflict['kind'],present:boolean):readonly SyncConflict[] {
+  const remaining=conflicts.filter(item=>item.chartId!==chartId || (!present && item.kind!==kind));
+  return present ? [...remaining,Object.freeze({chartId,kind})] : remaining;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const count=(value:unknown,max:number):value is number=>typeof value==='number' && Number.isSafeInteger(value) && value>=0 && value<=max;
 
