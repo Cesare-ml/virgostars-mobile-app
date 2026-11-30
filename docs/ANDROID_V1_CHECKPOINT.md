@@ -255,13 +255,22 @@ An opt-in native transport prototype can submit that persisted payload to the
 fixed HTTPS creation endpoint and recheck the same verified session before and
 after the request. Only an exact bounded success response commits the local
 link; a lost response, invalid response or failed revalidation keeps the same
-mutation for retry. Synthetic native tests exercise those outcomes; they do not
-contact a real server. The wider session scope is accepted only with the same
-experimental feature, while Android token issuance and the account coordinator
-remain read-only. No command, UI or scheduler invokes the prototype. Before
-connecting it, validate the whole civil-time payload in native code, provide a
-safe recovery path for rejected operations, and implement account consent,
-updates, deletes and conflict resolution. This is not production write sync.
+mutation for retry. With `android-write-sync-experimental`, persistent login
+requests the separate creation permission, accepts a server-verified create
+scope and exposes a typed command. The archive screen offers a confirmation
+for one local chart when that permission is active. An uncertain retry reloads
+the original encrypted payload and mutation rather than generating a second
+server operation. Other account builds return unavailable for the command.
+
+Synthetic native tests exercise these paths without a real server; Android
+ARM64 compilation does not establish a device test. The current app endpoints
+are fixed to the public VirgoStars service while Android server writes remain
+staging-only, so this code cannot yet create charts against the public backend.
+Before release, provide a reachable verified test environment and App Link,
+validate the native civil-time boundary, implement recovery for rejected
+operations and test interruption and account switching on devices. Updates,
+deletions and conflict resolution remain unavailable. This is not production
+write synchronization.
 
 Before enabling the Android path:
 

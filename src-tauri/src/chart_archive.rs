@@ -46,7 +46,7 @@ const MAX_SEALED_BYTES: u64 = 16 * 1024 * 1024;
 /// One reader-writer at a time: every change is a read, a change and a rewrite of the sealed file.
 static ARCHIVE_LOCK: Mutex<()> = Mutex::new(());
 
-#[cfg(any(test, feature = "android-write-sync-experimental"))]
+#[cfg(any(test, feature = "android-account-ui-experimental", feature = "android-write-sync-experimental"))]
 #[path = "chart_archive_sync.rs"]
 #[allow(dead_code)]
 pub(crate) mod chart_archive_sync;

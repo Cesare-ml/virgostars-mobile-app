@@ -18,6 +18,7 @@ fn main() {
             "device_preferences",
             "search_offline_places",
             "account_control",
+            "account_create",
             "moment_shortcut_peek",
             "moment_shortcut_ack",
         ];

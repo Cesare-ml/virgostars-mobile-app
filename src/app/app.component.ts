@@ -1,6 +1,7 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
-import {accountOperation} from './native/account';
+import {accountCreate,accountOperation} from './native/account';
+import {planAccountChartCreate} from './astro/account-chart-create';
 import type {AccountChart, AccountFailure, AccountOperation, AccountStatus} from './native/account-contract';
 import { countryLabel, placeLabel, type Place } from './astro/place-search';
 import {searchPlaceCatalog} from './astro/place-search-client';
@@ -19,7 +20,7 @@ import { calculateChart } from './native/chart-calculation';
 import type { ChartCalculationResult, HouseSystemId } from './native/chart-calculation-contract';
 import {ephemerisStatus, importEphemeris, usnoSelection, type EphemerisStatus, type ImportResult} from './native/ephemeris-import';
 import {archiveOperation} from './native/chart-archive';
-import {newChartId, type ArchiveResult, type SavedChartV1} from './native/chart-archive-contract';
+import {newChartId, validChartRecord, type ArchiveResult, type SavedChartV1} from './native/chart-archive-contract';
 import {filterArchive} from './archive-search';
 import {DEFAULT_STARTUP, type StartupPreference} from './startup-preference';
 import {readStartup, writeStartup} from './native/startup-preference';
@@ -115,6 +116,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   readonly accountState=signal<AccountStatus|'checking'|'not_available'>('checking');
   readonly accountBusy=signal(false);
+  readonly accountCanCreate=signal(false);
+  readonly pendingAccountCreate=signal<string|null>(null);
+  readonly accountCreateNotice=signal('');
   readonly accountError=signal<AccountFailure|null>(null);
   readonly accountCharts=signal<readonly AccountChart[]>([]);
   readonly accountSynced=signal(false);
@@ -127,19 +131,54 @@ export class AppComponent implements OnInit, OnDestroy {
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') this.clearAccountView();
+    if(operation==='close') {this.accountCanCreate.set(false);this.pendingAccountCreate.set(null);this.accountCreateNotice.set('');}
     try {
       const result=await accountOperation(operation);
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result.kind==='not_available') {this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();return;}
+      if(result.kind==='not_available') {this.accountCanCreate.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();return;}
       if(result.kind==='failure') {
         this.accountError.set(result.reason);
         if(operation==='sync') this.clearAccountView();
-        if(result.reason==='authorization' || result.reason==='denied') {this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();}
+        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();}
         return;
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
+      if(result.status==='connected' || result.status==='synced') {
+        const available=await accountCreate(null);
+        if(this.destroyed || epoch!==this.accountEpoch) return;
+        this.accountCanCreate.set(available==='available');
+      } else this.accountCanCreate.set(false);
       if(result.status==='synced' && !document.hidden) {this.accountCharts.set(result.charts);this.accountSynced.set(true);}
       else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.clearAccountView();}
+    } finally {if(!this.destroyed && epoch===this.accountEpoch) this.accountBusy.set(false);}
+  }
+  async sendAccountChart(chart:SavedChartV1):Promise<void> {
+    if(this.accountBusy() || this.archiveBusy() || !this.accountCanCreate() || this.accountState()!=='connected' ||
+       this.pendingAccountCreate()!==chart.id || document.hidden || this.tab()!=='archive') return;
+    const state=this.archiveState();
+    if(state?.kind!=='ready' || !state.charts.includes(chart)) return;
+    const it=this.locale()==='it';
+    let plan;
+    try {plan=planAccountChartCreate(chart,newChartId(),{validChartRecord,instantToCivilExact,civilTimeToUtc});}
+    catch {this.accountCreateNotice.set(it?'Impossibile preparare l’invio.':'Unable to prepare the upload.');return;}
+    if(plan.kind!=='ready') {
+      const reason=plan.kind==='ambiguous' ? (it?'L’ora ripetuta non può ancora essere salvata online senza perdere informazioni.':'A repeated local time cannot yet be saved online without losing information.') :
+        plan.kind==='subsecond' ? (it?'Il server non conserva i millisecondi: modifica il tema prima di inviarlo.':'The server cannot preserve milliseconds; edit the chart before uploading.') :
+        plan.kind==='place_too_long' ? (it?'Il nome del luogo supera il limite online.':'The place name exceeds the online limit.') :
+        (it?'I dati del tema non sono compatibili con il salvataggio online.':'These chart details cannot be saved online.');
+      this.accountCreateNotice.set(reason);return;
+    }
+    const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountCreateNotice.set('');
+    const {id,name,utcIso,timeZone,latMicro,lngMicro,placeName}=chart;
+    try {
+      const result=await accountCreate({chart:{id,name,utcIso,timeZone,latMicro,lngMicro,placeName},payload:plan.payload});
+      if(this.destroyed || epoch!==this.accountEpoch) return;
+      if(result==='created') {this.pendingAccountCreate.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+        this.accountCreateNotice.set(it?'Tema inviato. Aggiorna i temi dell’account per visualizzarlo.':'Chart sent. Refresh account charts to see it.');}
+      else if(result==='sync_unconfirmed') this.accountCreateNotice.set(it?'Invio non confermato. Riprova: verrà riutilizzata la stessa operazione.':'Upload unconfirmed. Retry to reuse the same operation.');
+      else if(result==='sync_conflict') this.accountCreateNotice.set(it?'Il tema è cambiato oppure è già collegato. Ricarica l’archivio.':'The chart changed or is already linked. Reload the archive.');
+      else if(result==='authorization') {this.accountCanCreate.set(false);this.accountCreateNotice.set(it?'Permesso di creazione non disponibile: ricollega l’account.':'Creation permission unavailable; reconnect the account.');}
+      else this.accountCreateNotice.set(it?'Impossibile inviare il tema. Controlla la connessione e riprova.':'Unable to upload the chart. Check the connection and retry.');
     } finally {if(!this.destroyed && epoch===this.accountEpoch) this.accountBusy.set(false);}
   }
   private clearAccountView():void {

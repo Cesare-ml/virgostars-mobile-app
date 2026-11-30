@@ -54,9 +54,10 @@ impl UnverifiedGrant {
     /// Build a native-only grant from a strictly checked refresh response.
     pub(crate) fn from_refresh(bearer:String, expires_in:u64, scope:&str, now:Instant) -> Result<Self, ()> {
         let bearer=Zeroizing::new(bearer);
-        if !plausible_bearer(&bearer) || expires_in==0 || expires_in>900 || scope!="chart_sync:read" {return Err(());}
+        if !plausible_bearer(&bearer) || expires_in==0 || expires_in>900 {return Err(());}
+        let scope=allowed_scope(scope,true).ok_or(())?;
         let expires=now.checked_add(Duration::from_secs(expires_in)).ok_or(())?;
-        Ok(Self{bearer,scope:TokenScope::Read,expires})
+        Ok(Self{bearer,scope,expires})
     }
     pub(crate) fn bearer(&self) -> &str {
         &self.bearer
@@ -77,6 +78,14 @@ impl UnverifiedGrant {
             scope,
             expires,
         }
+    }
+}
+
+fn allowed_scope(scope:&str,persistent:bool)->Option<TokenScope> {
+    match scope {
+        "chart_sync:read" => Some(TokenScope::Read),
+        "chart_sync:read chart_sync:charts:write" if persistent && cfg!(feature="android-write-sync-experimental") => Some(TokenScope::ReadAndChartWrite),
+        _ => None,
     }
 }
 
@@ -199,10 +208,7 @@ fn exchange_inner<T: TokenTransport>(
     {
         return Err(ExchangeError::Invalid);
     }
-    let scope = match payload.scope.as_str() {
-        "chart_sync:read" => TokenScope::Read,
-        _ => return Err(ExchangeError::Invalid),
-    };
+    let scope = allowed_scope(&payload.scope,persistent).ok_or(ExchangeError::Invalid)?;
     let expires = now
         .checked_add(Duration::from_secs(payload.expires_in))
         .ok_or(ExchangeError::Invalid)?;
@@ -335,7 +341,16 @@ mod tests {
         client.response=with_token.replace(&"r".repeat(43),"bad").into_bytes();
         assert!(matches!(exchange_persistent(&client,approved(),now),Err(ExchangeError::Invalid)));
         client.response=with_token.replace("chart_sync:read","chart_sync:read chart_sync:charts:write").into_bytes();
-        assert!(matches!(exchange_persistent(&client,approved(),now),Err(ExchangeError::Invalid)));
+        let write=exchange_persistent(&client,approved(),now);
+        assert_eq!(write.is_ok(),cfg!(feature="android-write-sync-experimental"));
+    }
+    #[test]
+    fn refreshed_create_scope_is_accepted_only_by_the_explicit_feature() {
+        let now=Instant::now(); let bearer=format!("{}.{}.{}","A".repeat(40),"B".repeat(40),"C".repeat(40));
+        let scope="chart_sync:read chart_sync:charts:write";
+        assert_eq!(UnverifiedGrant::from_refresh(bearer.clone(),300,scope,now).is_ok(),cfg!(feature="android-write-sync-experimental"));
+        assert!(UnverifiedGrant::from_refresh(bearer,300,"chart_sync:read chart_sync:charts:manage",now).is_err());
+        assert!(allowed_scope(scope,false).is_none());
     }
     #[test]
     fn first_persistent_login_saves_only_a_verified_profile_and_never_overwrites() {
