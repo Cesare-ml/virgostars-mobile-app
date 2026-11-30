@@ -25,6 +25,9 @@ mod android_https_transport;
 mod android_chart_snapshot;
 #[path = "../../../src-tauri/src/android_snapshot_cache.rs"]
 mod android_snapshot_cache;
+#[cfg(feature = "android-write-sync-experimental")]
+#[path = "../../../src-tauri/src/android_account_form_draft.rs"]
+mod android_account_form_draft;
 #[path = "../../../src-tauri/src/android_login_coordinator.rs"]
 mod android_login_coordinator;
 #[path = "../../../src-tauri/src/android_refresh_cycle.rs"]

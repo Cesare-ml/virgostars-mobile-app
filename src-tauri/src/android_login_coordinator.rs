@@ -517,6 +517,27 @@ impl LoginCoordinator {
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn read_form_draft(&self,store:&crate::android_account_form_draft::DraftStore,keys:&dyn KeyStore,now:Instant)
+        ->Result<crate::android_account_form_draft::DraftState,crate::android_account_form_draft::DraftError> {
+        use crate::android_account_form_draft::DraftError;
+        let state=self.state.lock().map_err(|_|DraftError::Unavailable)?;
+        let State::Connected(session)=&*state else{return Err(DraftError::Authorization);};
+        store.read(session,keys,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn commit_form_draft(&self,store:&crate::android_account_form_draft::DraftStore,keys:&dyn KeyStore,
+        expected:u64,draft:Option<crate::android_account_form_draft::FormDraft>,now:impl Fn()->Instant)
+        ->Result<crate::android_account_form_draft::DraftState,crate::android_account_form_draft::DraftError> {
+        use crate::android_account_form_draft::DraftError;
+        let state=self.state.lock().map_err(|_|DraftError::Unavailable)?;
+        let State::Connected(session)=&*state else{return Err(DraftError::Authorization);};
+        if session.remaining_seconds(now())==0 {return Err(DraftError::Authorization);}
+        store.provision_key(keys)?;
+        store.commit(session,keys,expected,draft,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn import_cached_snapshot<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
         &self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,cache:&SnapshotCache,cache_keys:&dyn KeyStore,
         transport:&T,now:impl Fn()->Instant)->Result<crate::chart_archive::chart_archive_inbound::ImportReport,&'static str> {
@@ -803,6 +824,34 @@ mod tests {
             profile_changed: false,
         };
         (browser, transport, callback)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn form_drafts_follow_only_the_current_verified_session() {
+        use crate::android_account_form_draft::{DraftError,DraftStore,FormDraft};
+        use crate::android_token_exchange::UnverifiedGrant;
+        const OTHER:&str="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let fixture=Fixture::new();let store=DraftStore::in_native_directory(&fixture.0);let keys=FakeKeyStore::empty();
+        let now=Instant::now();let coordinator=LoginCoordinator::new_persistent(CONSENT,REDIRECT);
+        assert!(matches!(coordinator.read_form_draft(&store,&keys,now),Err(DraftError::Authorization)));
+        let mut server=Transport{challenge:String::new(),profile:PROFILE,snapshot_sequence:Cell::new(1),snapshot_status:Cell::new(200),
+            recheck_status:Cell::new(200),write_scope:false,session_calls:Cell::new(0),reject_recheck:false,profile_changed:false};
+        let grant=||UnverifiedGrant::synthetic(TokenScope::Read,now+Duration::from_secs(60));
+        let first=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(first));
+        let draft:FormDraft=serde_json::from_value(serde_json::json!({"sourceChartId":"11111111-1111-4111-8111-111111111111",
+            "name":"Synthetic","utc":"2001-02-","timeZone":"UTC","occurrence":"","latitude":"0","longitude":"0","placeQuery":"","place":null})).unwrap();
+        coordinator.commit_form_draft(&store,&keys,0,Some(draft),||now).unwrap();
+        server.profile=OTHER;let other=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(other));
+        assert_eq!(serde_json::to_value(coordinator.read_form_draft(&store,&keys,now).unwrap()).unwrap()["revision"],0);
+        server.profile=PROFILE;let restored=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(restored));
+        let saved=serde_json::to_value(coordinator.read_form_draft(&store,&keys,now).unwrap()).unwrap();assert_eq!(saved["draft"]["name"],"Synthetic");
+        assert!(matches!(coordinator.read_form_draft(&store,&keys,now+Duration::from_secs(61)),Err(DraftError::Authorization)));
+        *coordinator.state.lock().unwrap()=State::DisconnectPending;
+        assert!(matches!(coordinator.read_form_draft(&store,&keys,now),Err(DraftError::Authorization)));
     }
 
     #[cfg(feature = "android-write-sync-experimental")]

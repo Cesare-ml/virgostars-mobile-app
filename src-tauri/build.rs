@@ -18,6 +18,7 @@ fn main() {
             "device_preferences",
             "search_offline_places",
             "account_control",
+            "account_form_draft",
             "account_create",
             "account_delete",
             "account_update",
