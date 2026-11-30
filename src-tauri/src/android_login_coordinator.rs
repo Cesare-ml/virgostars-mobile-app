@@ -484,6 +484,15 @@ impl LoginCoordinator {
         let State::Connected(session)=&*state else{return Err("authorization");};
         crate::chart_archive::chart_archive_update::keep_conflict_for_session(paths,keys,session,id,now)
     }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn reconcile_outbox<T:crate::chart_archive::chart_archive_sync::CreateTransport+crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
+        &self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,transport:&T,now:impl Fn()->Instant)
+        ->Result<crate::chart_archive::chart_archive_reconcile::Report,&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        crate::chart_archive::chart_archive_reconcile::run(paths,keys,session,transport,now)
+    }
 }
 fn map_refresh(error: RefreshError) -> CoordinatorError {
     match error {

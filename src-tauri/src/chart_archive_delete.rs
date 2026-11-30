@@ -175,6 +175,15 @@ pub(crate) fn delete_for_session<T:LifecycleTransport+crate::android_connected_s
         let pending=Pending{remote:remote.clone(),mutation:baseline.mutation_id.clone(),token:reply.chart_token,account:reply.account_sync_id,state:"pending".into()};
         queue(paths,keys,profile,chart,&pending)?; pending
     };
+    send_queued(paths,keys,session,transport,&chart.id,&pending,now)
+}
+
+#[cfg(feature="android-write-sync-experimental")]
+fn send_queued<T:LifecycleTransport+crate::android_connected_session::SessionTransport>(
+    paths:&ArchivePaths,keys:&dyn KeyStore,session:&crate::android_connected_session::VerifiedSession,
+    transport:&T,chart_id:&str,pending:&Pending,now:impl Fn()->std::time::Instant)->Result<(),Failure> {
+    if !session.scope().can_manage() || session.remaining_seconds(now())==0 {return Err("authorization");}
+    let profile=session.profile_ref();
     if pending.state=="conflict" {return Err("sync_conflict");}
     let body=Zeroizing::new(serde_json::to_string(&serde_json::json!({"operation":"deleteChecked","syncId":pending.remote,
         "mutationId":pending.mutation,"chartToken":pending.token,"baseAccountSyncId":pending.account})).map_err(|_|"archive_corrupt")?);
@@ -184,14 +193,34 @@ pub(crate) fn delete_for_session<T:LifecycleTransport+crate::android_connected_s
         let error:ServerError=serde_json::from_slice(&response.body).map_err(|_|"sync_unconfirmed")?;
         if error.error!="conflict" {return Err("sync_unconfirmed");}
         crate::android_connected_session::revalidate(transport,session,&now).map_err(|_|"sync_unconfirmed")?;
-        finish(paths,keys,profile,&chart.id,&pending,true).map_err(|_|"sync_unconfirmed")?;
+        finish(paths,keys,profile,chart_id,pending,true).map_err(|_|"sync_unconfirmed")?;
         return Err("sync_conflict");
     }
     if response.status!=200 {return Err("sync_unconfirmed");}
     let reply:Applied=serde_json::from_slice(&response.body).map_err(|_|"sync_unconfirmed")?;
     if reply.contract_version!=1 || !["applied","replayed"].contains(&reply.status.as_str()) || reply.sync_id!=pending.remote || !valid_revision(&reply.revision) {return Err("sync_unconfirmed");}
     crate::android_connected_session::revalidate(transport,session,&now).map_err(|_|"sync_unconfirmed")?;
-    finish(paths,keys,profile,&chart.id,&pending,false).map_err(|_|"sync_unconfirmed")
+    finish(paths,keys,profile,chart_id,pending,false).map_err(|_|"sync_unconfirmed")
+}
+
+/// Retry an already prepared deletion without requiring the WebView to retain
+/// or reconstruct its original baseline. The sealed mutation is authoritative.
+#[cfg(feature="android-write-sync-experimental")]
+pub(crate) fn retry_for_session<T:LifecycleTransport+crate::android_connected_session::SessionTransport>(
+    paths:&ArchivePaths,keys:&dyn KeyStore,session:&crate::android_connected_session::VerifiedSession,
+    transport:&T,chart_id:&str,now:impl Fn()->std::time::Instant)->Result<(),Failure> {
+    if !session.scope().can_manage() || session.remaining_seconds(now())==0 {return Err("authorization");}
+    if !valid_id(chart_id) {return Err("invalid_request");}
+    let chart={
+        let _guard=ARCHIVE_LOCK.lock().unwrap_or_else(|p|p.into_inner());
+        let archive=open_session(paths,keys)?;
+        archive.connection.query_row("SELECT id,name,utc_iso,time_zone,lat_micro,lng_micro,place_name FROM saved_charts WHERE id=?1",[chart_id],
+            |r|Ok(ChartRecordV1{id:r.get(0)?,name:r.get(1)?,utc_iso:r.get(2)?,time_zone:r.get(3)?,lat_micro:r.get(4)?,lng_micro:r.get(5)?,place_name:r.get(6)?}))
+            .optional().map_err(|e|classify(&e))?.ok_or("not_pending")?
+    };
+    crate::android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+    let (_,pending)=context(paths,keys,session.profile_ref(),&chart)?;
+    send_queued(paths,keys,session,transport,chart_id,&pending.ok_or("not_pending")?,now)
 }
 
 #[cfg(all(test,feature="android-write-sync-experimental"))]
@@ -267,7 +296,7 @@ mod tests {
         assert!(context(&f.paths,&f.keys,PROFILE,&f.chart).unwrap().1.is_some());
         assert_eq!(cancel_conflict(&f.paths,&f.keys,PROFILE,LOCAL),Err("sync_unconfirmed"));
         server.mode.set(2);
-        assert_eq!(delete_for_session(&f.paths,&f.keys,&session,&server,&f.chart,&f.baseline,||now),Ok(()));
+        assert_eq!(retry_for_session(&f.paths,&f.keys,&session,&server,LOCAL,||now),Ok(()));
         let calls=server.calls.borrow();assert_eq!(calls.len(),3);assert_eq!(calls[1],calls[2]);
         let list=ArchiveRequestV1{protocol_version:1,operation:"list".into(),chart:None,id:None};
         assert!(handle(&f.paths,&f.keys,&list,2).charts.unwrap().is_empty());

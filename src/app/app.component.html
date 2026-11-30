@@ -429,6 +429,7 @@
         } @else {
         @if (archiveBusy()) { <p role="status">{{ locale() === 'it' ? 'Archivio in uso…' : 'Working with archive…' }}</p> }
         @if (accountCreateNotice(); as notice) { <p role="status">{{ notice }}</p> }
+        @if (accountSyncNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (accountUpdateNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (accountDeleteNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (archiveChartError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile ricalcolare il tema: verifica i dati effemeridi.' : 'Unable to recalculate the chart: check the ephemeris data.' }}</p> }
