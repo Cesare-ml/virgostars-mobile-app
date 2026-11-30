@@ -106,7 +106,11 @@ pub struct SavedChartV1 {
     pub place_name: String,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    #[serde(skip_serializing_if="is_false")]
+    pub account_owned: bool,
 }
+
+fn is_false(value:&bool)->bool { !*value }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -305,6 +309,7 @@ fn list(connection: &Connection) -> Result<Vec<SavedChartV1>, Failure> {
                 place_name: row.get(6)?,
                 created_at_ms: row.get(7)?,
                 updated_at_ms: row.get(8)?,
+                account_owned: false,
             })
         })
         .map_err(|error| classify(&error))?;
@@ -585,12 +590,14 @@ fn outcome(paths: &ArchivePaths, connection: &Connection, profile:Option<&str>) 
         let mut stmt=connection.prepare("SELECT chart_id,profile_ref FROM chart_account_ownership").map_err(|e|classify(&e))?;
         let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|classify(&e))?;
         let mut hidden=std::collections::HashSet::new();
+        let mut owned=std::collections::HashSet::new();
         for row in rows {
             let (id,owner)=row.map_err(|e|classify(&e))?;
             if !valid_id(&id) || !valid_id(&owner) {return Err("archive_corrupt");}
-            if Some(owner.as_str())!=profile {hidden.insert(id);}
+            if Some(owner.as_str())!=profile {hidden.insert(id);} else {owned.insert(id);}
         }
         charts.retain(|chart|!hidden.contains(&chart.id));
+        for chart in &mut charts {chart.account_owned=owned.contains(&chart.id);}
     }
     // Older versions could persist an update earlier than creation when the device clock moved
     // backwards. Clamp only the returned metadata; reading must never rewrite the archive.
@@ -802,7 +809,13 @@ mod tests {
             assert_eq!(handle_scoped(&archive.paths,&keys,&delete_request(ID_B),4,profile).status,"not_found");
         }
         let response=handle_scoped(&archive.paths,&keys,&list_request(),5,Some(OWNER));
-        assert_eq!(response.charts.unwrap().len(),2);
+        let owner_charts=response.charts.unwrap();
+        assert_eq!(owner_charts.len(),2);
+        assert!(owner_charts.iter().any(|c|c.id==ID_B && c.account_owned));
+        assert!(owner_charts.iter().any(|c|c.id==ID_A && !c.account_owned));
+        let owned_wire=serde_json::to_value(owner_charts.iter().find(|c|c.id==ID_B).unwrap()).unwrap();
+        let local_wire=serde_json::to_value(owner_charts.iter().find(|c|c.id==ID_A).unwrap()).unwrap();
+        assert_eq!(owned_wire["accountOwned"],true);assert!(local_wire.get("accountOwned").is_none());
         assert_eq!(handle_scoped(&archive.paths,&keys,&list_request(),5,Some("bad")).status,"invalid_request");
         assert_eq!(handle_scoped(&archive.paths,&keys,&delete_request(ID_B),6,Some(OWNER)).status,"sync_locked");
         assert_eq!(handle_scoped(&archive.paths,&keys,&list_request(),7,Some(OWNER)).charts.unwrap().len(),2);
