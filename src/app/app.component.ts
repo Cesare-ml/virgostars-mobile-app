@@ -207,7 +207,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.forgetDeletedChart(id);await this.refreshArchive();
         this.accountDeleteNotice.set(it?'Tema eliminato dall’account e dall’archivio.':'Chart deleted from the account and archive.');
       } else if(result==='sync_conflict') {
-        this.accountDeleteConflict.set(id);this.accountDeleteNotice.set(it?'Il tema online è cambiato. Nessun dato locale è stato eliminato.':'The online chart changed. No local data was deleted.');
+        this.accountDeleteConflict.set(id);this.accountDeleteNotice.set(it?'Eliminazione non consentita: il tema online potrebbe essere cambiato, contenere dati non mostrati o essere il tema account. Nessun dato locale è stato eliminato.':'Deletion was blocked: the online chart may have changed, contain unseen data or be the account chart. No local data was deleted.');
       } else if(result==='sync_unconfirmed') {
         this.uncertainArchiveDelete=id;await this.refreshArchive();
         const current=this.archiveState();
