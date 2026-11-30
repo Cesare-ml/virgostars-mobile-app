@@ -4,7 +4,7 @@ use super::chart_archive_sync::{payload_matches, CreatePayload};
 use super::*;
 use rusqlite::OptionalExtension;
 
-const UPDATE_SCHEMA: &str = "CREATE TABLE chart_sync_update_outbox (
+pub(super) const UPDATE_SCHEMA: &str = "CREATE TABLE chart_sync_update_outbox (
     chart_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_charts(id) ON DELETE RESTRICT,
     profile_ref TEXT NOT NULL, remote_sync_id TEXT NOT NULL, mutation_id TEXT NOT NULL UNIQUE,
     baseline_json TEXT NOT NULL, target_json TEXT NOT NULL, chart_token TEXT,
@@ -25,6 +25,22 @@ struct Pending {
     draft: Draft,
     token: Option<String>,
     state: String,
+}
+
+/// Returned only to the native coordinator after profile/session verification.
+pub(crate) struct ConflictDraft {
+    pub(crate) remote:String,
+    pub(crate) mutation:String,
+    pub(crate) chart:ChartRecordV1,
+}
+
+#[cfg(feature = "android-write-sync-experimental")]
+pub(crate) fn conflict_draft_for_session(paths:&ArchivePaths,keys:&dyn KeyStore,
+    session:&crate::android_connected_session::VerifiedSession,id:&str,now:std::time::Instant)->Result<ConflictDraft,Failure> {
+    if !session.scope().can_write() || session.remaining_seconds(now)==0 {return Err("authorization");}
+    let item=pending(paths,keys,session.profile_ref(),id)?.ok_or("not_conflict")?;
+    if item.state!="conflict" {return Err("not_conflict");}
+    Ok(ConflictDraft{remote:item.remote,mutation:item.mutation,chart:item.draft.chart})
 }
 
 fn queue(

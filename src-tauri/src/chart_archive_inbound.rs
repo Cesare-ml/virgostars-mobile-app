@@ -31,7 +31,9 @@ pub(crate) struct Unresolved {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InboundReport {
     updated: usize,
+    updated_ids: Vec<String>,
     blocked: usize,
+    protected: usize,
     verified: Vec<String>,
     unresolved: Vec<Unresolved>,
     unresolved_truncated: bool,
@@ -41,6 +43,56 @@ pub(crate) struct InboundReport {
 pub(crate) struct Pass {
     pub(crate) report: InboundReport,
     pub(crate) next: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ConflictView {
+    chart_id: String,
+    draft: ChartRecordV1,
+    remote: Option<RemoteChart>,
+    review_token: String,
+}
+
+fn review_token(snapshot: &VerifiedSnapshot, profile: &str, id: &str, mutation: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"virgostars-conflict-review-v1\0");
+    hasher.update(profile.as_bytes());
+    hasher.update(id.as_bytes());
+    hasher.update(mutation.as_bytes());
+    hasher.update(snapshot.json());
+    let mut out = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+pub(crate) fn conflict_view(
+    paths: &ArchivePaths,
+    keys: &dyn KeyStore,
+    session: &VerifiedSession,
+    snapshot: &VerifiedSnapshot,
+    id: &str,
+    now: Instant,
+) -> Result<ConflictView, Failure> {
+    if session.remaining_seconds(now) == 0 || snapshot.profile_ref() != session.profile_ref() {
+        return Err("authorization");
+    }
+    let draft =
+        super::chart_archive_update::conflict_draft_for_session(paths, keys, session, id, now)?;
+    let remote = snapshot
+        .remote_charts()
+        .map_err(|_| "unavailable")?
+        .into_iter()
+        .find(|r| r.id == draft.remote);
+    Ok(ConflictView {
+        chart_id: id.into(),
+        draft: draft.chart,
+        remote,
+        review_token: review_token(snapshot, session.profile_ref(), id, &draft.mutation),
+    })
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -200,7 +252,7 @@ fn baseline(chart: &ChartRecordV1) -> Result<serde_json::Value, Failure> {
 }
 
 enum Check {
-    Match,
+    Match(String),
     Missing,
     Unresolved,
     Interrupted,
@@ -272,7 +324,7 @@ fn check<T: LifecycleTransport>(
     {
         return Ok(Check::Interrupted);
     }
-    Ok(Check::Match)
+    Ok(Check::Match(reply.chart_token))
 }
 
 fn apply(
@@ -355,6 +407,171 @@ fn apply(
     persist(paths, keys, &archive.connection)
 }
 
+/// Applies the reviewed server version only after another exact server check.
+/// The old draft is removed atomically with the local replacement; a pending
+/// or unconfirmed mutation is never discarded by this operation.
+pub(crate) fn resolve_with_remote<T: LifecycleTransport + SessionTransport>(
+    paths: &ArchivePaths,
+    keys: &dyn KeyStore,
+    session: &VerifiedSession,
+    snapshot: &VerifiedSnapshot,
+    transport: &T,
+    id: &str,
+    reviewed: &str,
+    now: impl Fn() -> Instant,
+) -> Result<(), Failure> {
+    if reviewed.len() != 64
+        || !reviewed
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("invalid_request");
+    }
+    let profile = session.profile_ref();
+    if session.remaining_seconds(now()) == 0 || snapshot.profile_ref() != profile {
+        return Err("authorization");
+    }
+    let draft =
+        super::chart_archive_update::conflict_draft_for_session(paths, keys, session, id, now())?;
+    if review_token(snapshot, profile, id, &draft.mutation) != reviewed {
+        return Err("review_changed");
+    }
+    let remote = snapshot
+        .remote_charts()
+        .map_err(|_| "unavailable")?
+        .into_iter()
+        .find(|r| r.id == draft.remote);
+    let target = match remote.as_ref() {
+        Some(remote) => Some(projected(id, remote).ok_or("unsupported")?),
+        None => None,
+    };
+    let link = links(paths, keys, profile)?
+        .into_iter()
+        .find(|link| link.id == id && link.remote == draft.remote)
+        .ok_or("review_changed")?;
+    if !link.pending {
+        return Err("review_changed");
+    }
+    android_connected_session::revalidate(transport, session, &now).map_err(|_| "authorization")?;
+    match (
+        target.as_ref(),
+        check(
+            transport,
+            session,
+            &link,
+            target.as_ref().unwrap_or(&link.chart),
+        )?,
+    ) {
+        (Some(_), Check::Match(_)) | (None, Check::Missing) => {}
+        (_, Check::Interrupted) => return Err("network"),
+        _ => return Err("review_changed"),
+    }
+    android_connected_session::revalidate(transport, session, &now).map_err(|_| "authorization")?;
+    let _guard = ARCHIVE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut archive = open_session(paths, keys)?;
+    let tx = archive
+        .connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| classify(&e))?;
+    if !stored_chart_matches(&tx, &link.chart)? {
+        return Err("review_changed");
+    }
+    let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox u JOIN chart_sync_create_links l ON l.chart_id=u.chart_id AND l.profile_ref=u.profile_ref AND l.remote_sync_id=u.remote_sync_id WHERE u.chart_id=?1 AND u.profile_ref=?2 AND u.remote_sync_id=?3 AND u.mutation_id=?4 AND u.state='conflict')",
+        params![id,profile,draft.remote,draft.mutation],|r|r.get(0)).map_err(|e|classify(&e))?;
+    let deleting: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM chart_sync_delete_outbox WHERE chart_id=?1)",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(|e| classify(&e))?;
+    if !valid || deleting {
+        return Err("review_changed");
+    }
+    let removed=tx.execute("DELETE FROM chart_sync_update_outbox WHERE chart_id=?1 AND profile_ref=?2 AND mutation_id=?3 AND state='conflict'",
+        params![id,profile,draft.mutation]).map_err(|e|classify(&e))?;
+    let (changed, linked) = if let (Some(target), Some(remote)) = (target.as_ref(), remote.as_ref())
+    {
+        let updated_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "archive_unavailable")?
+            .as_millis();
+        let updated_at = i64::try_from(updated_at).map_err(|_| "archive_unavailable")?;
+        let changed=tx.execute("UPDATE saved_charts SET name=?2,utc_iso=?3,time_zone=?4,lat_micro=?5,lng_micro=?6,place_name=?7,updated_at_ms=MAX(updated_at_ms,?8) WHERE id=?1",
+            params![id,target.name,target.utc_iso,target.time_zone,target.lat_micro,target.lng_micro,target.place_name,updated_at]).map_err(|e|classify(&e))?;
+        let linked=tx.execute("UPDATE chart_sync_create_links SET revision=?1 WHERE chart_id=?2 AND profile_ref=?3 AND remote_sync_id=?4",
+            params![remote.revision.to_string(),id,profile,draft.remote]).map_err(|e|classify(&e))?;
+        (changed, linked)
+    } else {
+        let linked=tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3",params![id,profile,draft.remote]).map_err(|e|classify(&e))?;
+        let changed = tx
+            .execute("DELETE FROM saved_charts WHERE id=?1", [id])
+            .map_err(|e| classify(&e))?;
+        (changed, linked)
+    };
+    if changed != 1 || linked != 1 || removed != 1 {
+        return Err("review_changed");
+    }
+    if session.remaining_seconds(now()) == 0 {
+        return Err("authorization");
+    }
+    tx.commit().map_err(|e| classify(&e))?;
+    persist(paths, keys, &archive.connection).map_err(|_| "sync_unconfirmed")
+}
+
+/// Build a new, idempotent update from explicitly selected local/remote
+/// fields. The server precondition and replacement outbox are sealed before
+/// the automatic sender can issue a write.
+pub(crate) fn resolve_with_merge<T:LifecycleTransport+SessionTransport>(
+    paths:&ArchivePaths,keys:&dyn KeyStore,session:&VerifiedSession,snapshot:&VerifiedSnapshot,transport:&T,
+    id:&str,reviewed:&str,target:&ChartRecordV1,payload:&super::chart_archive_sync::CreatePayload,
+    now:impl Fn()->Instant)->Result<(),Failure> {
+    use super::chart_archive_sync::payload_matches;
+    use super::chart_archive_update::Draft;
+    if reviewed.len()!=64 || !reviewed.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)) || target.id!=id || !payload_matches(target,payload) {return Err("invalid_request");}
+    let profile=session.profile_ref();
+    if session.remaining_seconds(now())==0 || snapshot.profile_ref()!=profile {return Err("authorization");}
+    let old=super::chart_archive_update::conflict_draft_for_session(paths,keys,session,id,now())?;
+    if review_token(snapshot,profile,id,&old.mutation)!=reviewed {return Err("review_changed");}
+    let remote=snapshot.remote_charts().map_err(|_|"unavailable")?.into_iter().find(|r|r.id==old.remote).ok_or("remote_missing")?;
+    let base=projected(id,&remote).ok_or("unsupported")?;
+    let same_time=|a:&ChartRecordV1,b:&ChartRecordV1| a.time_zone==b.time_zone && matches!((a.utc_iso.parse::<jiff::Timestamp>(),b.utc_iso.parse::<jiff::Timestamp>()),(Ok(x),Ok(y)) if x==y);
+    let same_place=|a:&ChartRecordV1,b:&ChartRecordV1| a.lat_micro==b.lat_micro && a.lng_micro==b.lng_micro && a.place_name==b.place_name;
+    if !(target.name==old.chart.name || target.name==base.name) || !(same_time(target,&old.chart)||same_time(target,&base))
+        || !(same_place(target,&old.chart)||same_place(target,&base)) {return Err("invalid_request");}
+    let link=links(paths,keys,profile)?.into_iter().find(|link|link.id==id && link.remote==old.remote).ok_or("review_changed")?;
+    if !link.pending {return Err("review_changed");}
+    android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+    let token=match check(transport,session,&link,&base)? {Check::Match(token)=>token,Check::Interrupted=>return Err("network"),_=>return Err("review_changed")};
+    android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+    let mut before=baseline(&base)?;before["mutationId"]=payload.mutation_id.clone().into();
+    let before=serde_json::to_string(&before).map_err(|_|"invalid_request")?;
+    let after=serde_json::to_string(&Draft{chart:target.clone(),payload:payload.clone()}).map_err(|_|"invalid_request")?;
+    if before.len()>4096 || after.len()>8192 {return Err("invalid_request");}
+    let _guard=ARCHIVE_LOCK.lock().unwrap_or_else(|p|p.into_inner());
+    let mut archive=open_session(paths,keys)?;
+    let tx=archive.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|classify(&e))?;
+    if !stored_chart_matches(&tx,&link.chart)? {return Err("review_changed");}
+    let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox u JOIN chart_sync_create_links l ON l.chart_id=u.chart_id AND l.profile_ref=u.profile_ref AND l.remote_sync_id=u.remote_sync_id WHERE u.chart_id=?1 AND u.profile_ref=?2 AND u.remote_sync_id=?3 AND u.mutation_id=?4 AND u.state='conflict')",
+        params![id,profile,old.remote,old.mutation],|r|r.get(0)).map_err(|e|classify(&e))?;
+    let collision:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE mutation_id=?1 UNION ALL SELECT 1 FROM chart_sync_create_outbox WHERE mutation_id=?1 UNION ALL SELECT 1 FROM chart_sync_delete_outbox WHERE mutation_id=?1 UNION ALL SELECT 1 FROM chart_sync_update_outbox WHERE mutation_id=?1)",
+        [&payload.mutation_id],|r|r.get(0)).map_err(|e|classify(&e))?;
+    let deleting:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_delete_outbox WHERE chart_id=?1)",[id],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if !valid||collision||deleting {return Err("review_changed");}
+    let updated_at=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_|"archive_unavailable")?.as_millis();
+    let updated_at=i64::try_from(updated_at).map_err(|_|"archive_unavailable")?;
+    let changed=tx.execute("UPDATE saved_charts SET name=?2,utc_iso=?3,time_zone=?4,lat_micro=?5,lng_micro=?6,place_name=?7,updated_at_ms=MAX(updated_at_ms,?8) WHERE id=?1",
+        params![id,base.name,base.utc_iso,base.time_zone,base.lat_micro,base.lng_micro,base.place_name,updated_at]).map_err(|e|classify(&e))?;
+    let linked=tx.execute("UPDATE chart_sync_create_links SET revision=?1 WHERE chart_id=?2 AND profile_ref=?3 AND remote_sync_id=?4",
+        params![remote.revision.to_string(),id,profile,old.remote]).map_err(|e|classify(&e))?;
+    let replaced=tx.execute("UPDATE chart_sync_update_outbox SET mutation_id=?1,baseline_json=?2,target_json=?3,chart_token=?4,state='pending' WHERE chart_id=?5 AND profile_ref=?6 AND mutation_id=?7 AND state='conflict'",
+        params![payload.mutation_id,before,after,token,id,profile,old.mutation]).map_err(|_|"review_changed")?;
+    if changed!=1||linked!=1||replaced!=1 {return Err("review_changed");}
+    if session.remaining_seconds(now())==0 {return Err("authorization");}
+    tx.commit().map_err(|e|classify(&e))?;
+    persist(paths,keys,&archive.connection).map_err(|_|"sync_unconfirmed")
+}
+
 pub(crate) fn run<T: LifecycleTransport + SessionTransport>(
     paths: &ArchivePaths,
     keys: &dyn KeyStore,
@@ -364,10 +581,23 @@ pub(crate) fn run<T: LifecycleTransport + SessionTransport>(
     after: Option<&str>,
     now: impl Fn() -> Instant,
 ) -> Result<Pass, Failure> {
+    run_protected(paths, keys, session, snapshot, transport, after, None, now)
+}
+
+pub(crate) fn run_protected<T: LifecycleTransport + SessionTransport>(
+    paths: &ArchivePaths,
+    keys: &dyn KeyStore,
+    session: &VerifiedSession,
+    snapshot: &VerifiedSnapshot,
+    transport: &T,
+    after: Option<&str>,
+    protected: Option<&str>,
+    now: impl Fn() -> Instant,
+) -> Result<Pass, Failure> {
     if session.remaining_seconds(now()) == 0 || snapshot.profile_ref() != session.profile_ref() {
         return Err("authorization");
     }
-    if after.is_some_and(|id| !valid_id(id)) {
+    if after.is_some_and(|id| !valid_id(id)) || protected.is_some_and(|id| !valid_id(id)) {
         return Err("invalid_request");
     }
     let profile = session.profile_ref();
@@ -378,7 +608,9 @@ pub(crate) fn run<T: LifecycleTransport + SessionTransport>(
         .collect();
     let mut report = InboundReport {
         updated: 0,
+        updated_ids: vec![],
         blocked: 0,
+        protected: 0,
         verified: vec![],
         unresolved: vec![],
         unresolved_truncated: false,
@@ -392,6 +624,11 @@ pub(crate) fn run<T: LifecycleTransport + SessionTransport>(
             continue;
         }
         if link.pending {
+            last = Some(link.id);
+            continue;
+        }
+        if protected == Some(link.id.as_str()) {
+            report.protected += 1;
             last = Some(link.id);
             continue;
         }
@@ -448,10 +685,11 @@ pub(crate) fn run<T: LifecycleTransport + SessionTransport>(
         android_connected_session::revalidate(transport, session, &now)
             .map_err(|_| "authorization")?;
         match (candidate.as_ref(), result) {
-            (Some((chart, revision)), Check::Match) => {
+            (Some((chart, revision)), Check::Match(_)) => {
                 if !same_chart(&link.chart, chart) {
                     apply(paths, keys, profile, &link, chart, *revision, &now, session)?;
                     report.updated += 1;
+                    report.updated_ids.push(link.id.clone());
                 }
                 report.verified.push(link.id.clone());
             }
@@ -620,6 +858,9 @@ mod tests {
             let content_type = "application/json".into();
             let value: serde_json::Value = serde_json::from_str(body).unwrap();
             let remote = value["syncId"].as_str().unwrap();
+            if value["operation"]=="update" && self.mode.get()==0 {
+                return Ok(LifecycleResponse{status:200,content_type,body:format!(r#"{{"contractVersion":1,"status":"applied","syncId":"{remote}","revision":"3"}}"#).into_bytes()});
+            }
             match self.mode.get() {
                 1 => Ok(LifecycleResponse {
                     status: 409,
@@ -661,6 +902,42 @@ mod tests {
             sessions: Cell::new(0),
             calls: RefCell::new(vec![]),
         }
+    }
+    fn set_conflict(f: &Fixture, state: &str) {
+        let _guard = ARCHIVE_LOCK.lock().unwrap();
+        let archive = open_session(&f.paths, &f.keys).unwrap();
+        archive
+            .connection
+            .execute_batch(super::super::chart_archive_delete::DELETE_SCHEMA)
+            .unwrap();
+        archive
+            .connection
+            .execute_batch(super::super::chart_archive_update::UPDATE_SCHEMA)
+            .unwrap();
+        let mutation = "44444444-4444-4444-8444-444444444444";
+        let payload = serde_json::json!({"mutationId":mutation,"name":"Old","localDate":"2001-02-03","localTime":"04:05:06","timeUnknown":false,
+            "utcIso":"2001-02-03T04:05:06.000Z","timeZone":"UTC","latMicro":0,"lngMicro":0,"placeName":"","groups":[]});
+        let mut draft = chart();
+        draft.name = "Local draft".into();
+        let mut draft_payload = payload.clone();
+        draft_payload["name"] = "Local draft".into();
+        let target = serde_json::json!({"chart":draft,"payload":draft_payload});
+        archive
+            .connection
+            .execute(
+                "INSERT INTO chart_sync_update_outbox VALUES(?1,?2,?3,?4,?5,?6,NULL,?7)",
+                params![
+                    LOCAL,
+                    PROFILE,
+                    REMOTE,
+                    mutation,
+                    payload.to_string(),
+                    target.to_string(),
+                    state
+                ],
+            )
+            .unwrap();
+        persist(&f.paths, &f.keys, &archive.connection).unwrap();
     }
     #[test]
     fn confirmed_remote_change_updates_only_linked_owner_and_uses_exact_baseline() {
@@ -802,6 +1079,88 @@ mod tests {
         .unwrap());
     }
     #[test]
+    fn open_chart_is_not_replaced_while_user_may_have_unsaved_edits() {
+        let f = Fixture::new();
+        let server = server(0);
+        let now = Instant::now();
+        let session = session(&server, now);
+        let snap = snapshot(PROFILE, vec![remote()]);
+        let pass = run_protected(
+            &f.paths,
+            &f.keys,
+            &session,
+            &snap,
+            &server,
+            None,
+            Some(LOCAL),
+            || now,
+        )
+        .unwrap_or_else(|_| panic!("protected scan failed"));
+        assert_eq!(pass.report.protected, 1);
+        assert_eq!(pass.report.updated, 0);
+        assert!(server.calls.borrow().is_empty());
+        assert!(stored_chart_matches(
+            &open_session(&f.paths, &f.keys).unwrap().connection,
+            &chart()
+        )
+        .unwrap());
+    }
+    #[test]
+    fn stale_open_chart_cannot_overwrite_a_newer_remote_version() {
+        use super::super::chart_archive_sync::CreatePayload;
+        use super::super::chart_archive_update::{update_for_session, Draft};
+        let f = Fixture::new();
+        let server = server(0);
+        let now = Instant::now();
+        let session = session(&server, now);
+        let original = chart();
+        let snap = snapshot(PROFILE, vec![remote()]);
+        let pass = run(&f.paths, &f.keys, &session, &snap, &server, None, || now)
+            .ok()
+            .unwrap();
+        assert_eq!(pass.report.updated, 1);
+        let mut edited = original.clone();
+        edited.name = "Unsent local edit".into();
+        let mutation = "44444444-4444-4444-8444-444444444444";
+        let before:CreatePayload=serde_json::from_value(serde_json::json!({"mutationId":mutation,"name":"Old","localDate":"2001-02-03","localTime":"04:05:06","timeUnknown":false,
+            "utcIso":"2001-02-03T04:05:06.000Z","timeZone":"UTC","latMicro":0,"lngMicro":0,"placeName":"","groups":[]})).unwrap();
+        let mut payload = serde_json::to_value(&before).unwrap();
+        payload["name"] = "Unsent local edit".into();
+        let draft = Draft {
+            chart: edited.clone(),
+            payload: serde_json::from_value(payload).unwrap(),
+        };
+        let calls_before = server.calls.borrow().len();
+        assert!(matches!(
+            update_for_session(
+                &f.paths,
+                &f.keys,
+                &session,
+                &server,
+                &original,
+                &before,
+                &draft,
+                || now
+            ),
+            Err("sync_conflict")
+        ));
+        assert_eq!(server.calls.borrow().len(), calls_before);
+        let target = snapshot(PROFILE, vec![remote()]);
+        let changed = run(&f.paths, &f.keys, &session, &target, &server, None, || now)
+            .ok()
+            .unwrap();
+        assert_eq!(changed.report.updated, 0);
+        let mut expected = original;
+        expected.name = "New".into();
+        expected.utc_iso = "2001-02-03T04:05:06Z".into();
+        assert!(stored_chart_matches(
+            &open_session(&f.paths, &f.keys).unwrap().connection,
+            &expected
+        )
+        .unwrap());
+        assert_eq!(edited.name, "Unsent local edit");
+    }
+    #[test]
     fn pending_local_mutation_blocks_remote_application_even_if_it_arrives_after_read() {
         let f = Fixture::new();
         let server = server(0);
@@ -922,5 +1281,203 @@ mod tests {
         assert!(!second.report.more);
         assert!(second.next.is_none());
         assert_eq!(server.calls.borrow().len(), 5);
+    }
+    #[test]
+    fn reviewed_remote_choice_is_atomic_and_rechecks_snapshot_and_server() {
+        let f = Fixture::new();
+        set_conflict(&f, "conflict");
+        let server = server(0);
+        let now = Instant::now();
+        let session = session(&server, now);
+        let snap = snapshot(PROFILE, vec![remote()]);
+        let view = conflict_view(&f.paths, &f.keys, &session, &snap, LOCAL, now).unwrap();
+        assert_eq!(view.draft.name, "Local draft");
+        assert_eq!(view.remote.as_ref().unwrap().name, "New");
+        let mut changed = remote();
+        changed["name"] = "Other".into();
+        let newer = snapshot(PROFILE, vec![changed]);
+        assert!(matches!(
+            resolve_with_remote(
+                &f.paths,
+                &f.keys,
+                &session,
+                &newer,
+                &server,
+                LOCAL,
+                &view.review_token,
+                || now
+            ),
+            Err("review_changed")
+        ));
+        assert!(server.calls.borrow().is_empty());
+        server.mode.set(1);
+        assert!(matches!(
+            resolve_with_remote(
+                &f.paths,
+                &f.keys,
+                &session,
+                &snap,
+                &server,
+                LOCAL,
+                &view.review_token,
+                || now
+            ),
+            Err("review_changed")
+        ));
+        assert_eq!(
+            conflict_view(&f.paths, &f.keys, &session, &snap, LOCAL, now)
+                .unwrap()
+                .draft
+                .name,
+            "Local draft"
+        );
+        server.mode.set(0);
+        fs::create_dir(&f.paths.staging).unwrap();
+        assert!(matches!(
+            resolve_with_remote(
+                &f.paths,
+                &f.keys,
+                &session,
+                &snap,
+                &server,
+                LOCAL,
+                &view.review_token,
+                || now
+            ),
+            Err("sync_unconfirmed")
+        ));
+        fs::remove_dir(&f.paths.staging).unwrap();
+        assert_eq!(
+            conflict_view(&f.paths, &f.keys, &session, &snap, LOCAL, now)
+                .unwrap()
+                .draft
+                .name,
+            "Local draft"
+        );
+        assert_eq!(
+            resolve_with_remote(
+                &f.paths,
+                &f.keys,
+                &session,
+                &snap,
+                &server,
+                LOCAL,
+                &view.review_token,
+                || now
+            ),
+            Ok(())
+        );
+        assert!(matches!(
+            conflict_view(&f.paths, &f.keys, &session, &snap, LOCAL, now),
+            Err("not_conflict")
+        ));
+        let mut expected = chart();
+        expected.name = "New".into();
+        expected.utc_iso = "2001-02-03T04:05:06Z".into();
+        assert!(stored_chart_matches(
+            &open_session(&f.paths, &f.keys).unwrap().connection,
+            &expected
+        )
+        .unwrap());
+    }
+    #[test]
+    fn remote_deletion_requires_confirmed_conflict_and_a_fresh_missing_check() {
+        let f = Fixture::new();
+        set_conflict(&f, "pending");
+        let server = server(0);
+        let now = Instant::now();
+        let session = session(&server, now);
+        let snap = snapshot(PROFILE, vec![remote()]);
+        assert!(matches!(
+            conflict_view(&f.paths, &f.keys, &session, &snap, LOCAL, now),
+            Err("not_conflict")
+        ));
+        {
+            let _guard = ARCHIVE_LOCK.lock().unwrap();
+            let archive = open_session(&f.paths, &f.keys).unwrap();
+            archive
+                .connection
+                .execute(
+                    "UPDATE chart_sync_update_outbox SET state='conflict' WHERE chart_id=?1",
+                    [LOCAL],
+                )
+                .unwrap();
+            persist(&f.paths, &f.keys, &archive.connection).unwrap();
+        }
+        let missing = snapshot(PROFILE, vec![]);
+        let view = conflict_view(&f.paths, &f.keys, &session, &missing, LOCAL, now).unwrap();
+        assert!(view.remote.is_none());
+        assert!(matches!(
+            resolve_with_remote(
+                &f.paths,
+                &f.keys,
+                &session,
+                &missing,
+                &server,
+                LOCAL,
+                &view.review_token,
+                || now
+            ),
+            Err("review_changed")
+        ));
+        assert!(stored_chart_matches(
+            &open_session(&f.paths, &f.keys).unwrap().connection,
+            &chart()
+        )
+        .unwrap());
+        server.mode.set(2);
+        assert_eq!(
+            resolve_with_remote(
+                &f.paths,
+                &f.keys,
+                &session,
+                &missing,
+                &server,
+                LOCAL,
+                &view.review_token,
+                || now
+            ),
+            Ok(())
+        );
+        assert!(!stored_chart_matches(
+            &open_session(&f.paths, &f.keys).unwrap().connection,
+            &chart()
+        )
+        .unwrap());
+        assert!(matches!(
+            conflict_view(&f.paths, &f.keys, &session, &missing, LOCAL, now),
+            Err("not_conflict")
+        ));
+    }
+    #[test]
+    fn field_merge_queues_only_reviewed_choices_and_survives_storage_failure() {
+        use super::super::chart_archive_sync::CreatePayload;
+        let f=Fixture::new();set_conflict(&f,"conflict");let server=server(0);let now=Instant::now();let session=session(&server,now);
+        let mut online=remote();online["birth"]["localDate"]="2001-02-04".into();online["place"]["latitudeMicrodegrees"]=1_000_000.into();
+        let snap=snapshot(PROFILE,vec![online]);let view=conflict_view(&f.paths,&f.keys,&session,&snap,LOCAL,now).unwrap();
+        let mut target=chart();target.name="Local draft".into();target.utc_iso="2001-02-04T04:05:06.000Z".into();target.lat_micro=1_000_000;
+        let mutation="55555555-5555-4555-8555-555555555555";
+        let payload:CreatePayload=serde_json::from_value(serde_json::json!({"mutationId":mutation,"name":target.name,"localDate":"2001-02-04","localTime":"04:05:06","timeUnknown":false,
+            "utcIso":target.utc_iso,"timeZone":"UTC","latMicro":1_000_000,"lngMicro":0,"placeName":"","groups":[]})).unwrap();
+        let mut illegal=target.clone();illegal.place_name="Unreviewed".into();
+        let mut wrong=serde_json::to_value(&payload).unwrap();wrong["placeName"]="Unreviewed".into();let wrong:CreatePayload=serde_json::from_value(wrong).unwrap();
+        assert!(matches!(resolve_with_merge(&f.paths,&f.keys,&session,&snap,&server,LOCAL,&view.review_token,&illegal,&wrong,||now),Err("invalid_request")));
+        assert!(server.calls.borrow().is_empty());
+        server.mode.set(1);
+        assert!(matches!(resolve_with_merge(&f.paths,&f.keys,&session,&snap,&server,LOCAL,&view.review_token,&target,&payload,||now),Err("review_changed")));
+        server.mode.set(0);fs::create_dir(&f.paths.staging).unwrap();
+        assert!(matches!(resolve_with_merge(&f.paths,&f.keys,&session,&snap,&server,LOCAL,&view.review_token,&target,&payload,||now),Err("sync_unconfirmed")));
+        fs::remove_dir(&f.paths.staging).unwrap();
+        assert_eq!(conflict_view(&f.paths,&f.keys,&session,&snap,LOCAL,now).unwrap().draft.name,"Local draft");
+        assert_eq!(resolve_with_merge(&f.paths,&f.keys,&session,&snap,&server,LOCAL,&view.review_token,&target,&payload,||now),Ok(()));
+        assert!(matches!(conflict_view(&f.paths,&f.keys,&session,&snap,LOCAL,now),Err("not_conflict")));
+        let archive=open_session(&f.paths,&f.keys).unwrap();
+        let (stored_id,token,state,target_json):(String,String,String,String)=archive.connection.query_row("SELECT mutation_id,chart_token,state,target_json FROM chart_sync_update_outbox WHERE chart_id=?1",[LOCAL],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+        assert_eq!((stored_id.as_str(),token.as_str(),state.as_str()),(mutation,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pending"));
+        let queued:serde_json::Value=serde_json::from_str(&target_json).unwrap();assert_eq!(queued["chart"]["name"],"Local draft");assert_eq!(queued["chart"]["latMicro"],1_000_000);
+        let mut expected=chart();expected.name="New".into();expected.utc_iso="2001-02-04T04:05:06Z".into();expected.lat_micro=1_000_000;
+        assert!(stored_chart_matches(&archive.connection,&expected).unwrap());drop(archive);
+        assert_eq!(super::super::chart_archive_update::retry_for_session(&f.paths,&f.keys,&session,&server,LOCAL,||now),Ok(()));
+        assert!(stored_chart_matches(&open_session(&f.paths,&f.keys).unwrap().connection,&target).unwrap());
     }
 }

@@ -288,7 +288,7 @@
             } @else {
             <h2>{{ locale() === 'it' ? 'Salva tema' : 'Save chart' }}</h2>
             <label>{{ locale() === 'it' ? 'Nome facoltativo' : 'Optional name' }} <input type="text" maxlength="80" [value]="sessionName" (focusin)="pauseLiveSky()" (input)="sessionName = $any($event.target).value"></label>
-            <button class="secondary" type="button" [disabled]="archiveBusy() || calculating()" (click)="requestArchiveSave()">{{ activeArchiveId() ? (locale() === 'it' ? 'Aggiorna tema salvato' : 'Update saved chart') : (locale() === 'it' ? 'Salva nell’archivio' : 'Save to archive') }}</button>
+            <button class="secondary" type="button" [disabled]="archiveBusy() || accountBusy() || calculating()" (click)="requestArchiveSave()">{{ activeArchiveId() ? (locale() === 'it' ? 'Aggiorna tema salvato' : 'Update saved chart') : (locale() === 'it' ? 'Salva nell’archivio' : 'Save to archive') }}</button>
             @if (pendingArchiveUpdate()) { <div role="group"><p>{{ locale() === 'it' ? 'Sostituire i dati del tema salvato con quelli visualizzati?' : 'Replace the saved chart inputs with those shown?' }}</p><button class="secondary" type="button" [disabled]="archiveBusy() || calculating()" (click)="confirmArchiveUpdate()">{{ locale() === 'it' ? 'Conferma aggiornamento' : 'Confirm update' }}</button><button class="secondary" type="button" (click)="pendingArchiveUpdate.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button></div> }
             @if (archiveNotice() === 'saved') { <p role="status">{{ locale() === 'it' ? 'Tema salvato nell’archivio.' : 'Chart saved to the archive.' }}</p> }
             @if (accountUpdateNotice(); as notice) { <p role="status">{{ notice }}</p> }
@@ -445,11 +445,55 @@
                   <p role="status">{{ conflict.reason === 'missing' ? (locale() === 'it' ? 'Tema non trovato online: la copia locale è conservata.' : 'Online chart not found: the local copy is retained.') : (locale() === 'it' ? 'Il tema online richiede un confronto: la copia locale è conservata.' : 'The online chart needs comparison: the local copy is retained.') }}</p>
                   @if (inboundRemote(chart.id); as remote) { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="openAccountChart(remote)">{{ locale() === 'it' ? 'Apri versione online' : 'Open online version' }}</button> }
                 }
-                <div class="session-actions"><button class="secondary" type="button" [disabled]="archiveBusy() || calculating() || overlayBusy()" (click)="openArchivedChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button>
+                <div class="session-actions"><button class="secondary" type="button" [disabled]="archiveBusy() || accountBusy() || calculating() || overlayBusy()" (click)="openArchivedChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button>
                 @if (accountCanCreate() && accountState() === 'connected') {
                   @if (accountUpdateConflict() === chart.id) {
-                    <p>{{ locale() === 'it' ? 'Conservare la bozza come tema locale separato? Il collegamento a questo tema online sarà rimosso.' : 'Keep the draft as a separate local chart? Its link to the online chart will be removed.' }}</p>
-                    <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="keepAccountUpdateConflict(chart.id)">{{ locale() === 'it' ? 'Conserva bozza locale' : 'Keep local draft' }}</button>
+                    @if (accountConflictReview(); as review) {
+                      @if (review.chartId === chart.id) {
+                        <div role="group" [attr.aria-label]="locale() === 'it' ? 'Confronto delle versioni' : 'Compare versions'">
+                          <p><strong>{{ locale() === 'it' ? 'Bozza locale' : 'Local draft' }}</strong><br>{{ review.draft.name }} · {{ review.draft.utcIso }} · {{ review.draft.timeZone }} · {{ review.draft.placeName }} ({{ review.draft.latMicro / 1000000 }}, {{ review.draft.lngMicro / 1000000 }})</p>
+                          @if (review.remote; as remote) {
+                            <p><strong>{{ locale() === 'it' ? 'Versione online' : 'Online version' }}</strong><br>{{ remote.name }} · {{ remote.localDate }} {{ remote.localTime || (locale() === 'it' ? 'ora sconosciuta' : 'unknown time') }} · {{ remote.timeZone || '—' }} · {{ remote.placeName }} @if (remote.latitude !== null && remote.longitude !== null) { ({{ remote.latitude / 1000000 }}, {{ remote.longitude / 1000000 }}) }</p>
+                            <p>{{ locale() === 'it' ? 'Combina i dati scegliendo la versione da mantenere per ogni gruppo.' : 'Combine the data by choosing a version for each group.' }}</p>
+                            <label>{{ locale() === 'it' ? 'Nome' : 'Name' }}
+                              <select [value]="conflictNameChoice()" [disabled]="accountBusy() || archiveBusy()" (change)="setConflictChoice('name', $any($event.target).value)">
+                                <option value="local">{{ locale() === 'it' ? 'Bozza locale' : 'Local draft' }}</option><option value="remote">{{ locale() === 'it' ? 'Versione online' : 'Online version' }}</option>
+                              </select>
+                            </label>
+                            <label>{{ locale() === 'it' ? 'Data, ora e fuso' : 'Date, time and time zone' }}
+                              <select [value]="conflictTimeChoice()" [disabled]="accountBusy() || archiveBusy()" (change)="setConflictChoice('time', $any($event.target).value)">
+                                <option value="local">{{ locale() === 'it' ? 'Bozza locale' : 'Local draft' }}</option><option value="remote">{{ locale() === 'it' ? 'Versione online' : 'Online version' }}</option>
+                              </select>
+                            </label>
+                            <label>{{ locale() === 'it' ? 'Luogo e coordinate' : 'Place and coordinates' }}
+                              <select [value]="conflictPlaceChoice()" [disabled]="accountBusy() || archiveBusy()" (change)="setConflictChoice('place', $any($event.target).value)">
+                                <option value="local">{{ locale() === 'it' ? 'Bozza locale' : 'Local draft' }}</option><option value="remote">{{ locale() === 'it' ? 'Versione online' : 'Online version' }}</option>
+                              </select>
+                            </label>
+                            @if (pendingConflictMerge() === chart.id) {
+                              <p>{{ locale() === 'it' ? 'I dati scelti saranno inviati all’account. Confermi?' : 'The selected data will be sent to the account. Confirm?' }}</p>
+                              <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="mergeAccountConflict(chart.id)">{{ locale() === 'it' ? 'Conferma dati scelti' : 'Confirm selected data' }}</button>
+                              <button class="secondary" type="button" (click)="pendingConflictMerge.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+                            } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingAcceptRemote.set(null); pendingConflictMerge.set(chart.id)">{{ locale() === 'it' ? 'Usa dati scelti' : 'Use selected data' }}</button> }
+                            @if (pendingAcceptRemote() === chart.id) {
+                              <p>{{ locale() === 'it' ? 'La bozza locale sarà scartata. Confermi l’uso della versione online?' : 'The local draft will be discarded. Use the online version?' }}</p>
+                              <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="acceptAccountRemote(chart.id)">{{ locale() === 'it' ? 'Conferma versione online' : 'Confirm online version' }}</button>
+                              <button class="secondary" type="button" (click)="pendingAcceptRemote.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+                            } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingConflictMerge.set(null); pendingAcceptRemote.set(chart.id)">{{ locale() === 'it' ? 'Usa versione online' : 'Use online version' }}</button> }
+                          } @else {
+                            <p>{{ locale() === 'it' ? 'Il tema non compare più nell’account. La bozza resta conservata finché non scegli.' : 'The chart no longer appears in the account. The draft is retained until you choose.' }}</p>
+                            @if (pendingAcceptRemote() === chart.id) {
+                              <p>{{ locale() === 'it' ? 'La bozza e la copia locale saranno eliminate. Confermi?' : 'The draft and local copy will be deleted. Confirm?' }}</p>
+                              <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="acceptAccountRemote(chart.id)">{{ locale() === 'it' ? 'Conferma eliminazione locale' : 'Confirm local deletion' }}</button>
+                              <button class="secondary" type="button" (click)="pendingAcceptRemote.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+                            } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingAcceptRemote.set(chart.id)">{{ locale() === 'it' ? 'Accetta eliminazione online' : 'Accept online deletion' }}</button> }
+                          }
+                          <p>{{ locale() === 'it' ? 'Puoi anche conservare la bozza come tema locale separato, scollegandola dal tema online.' : 'You can also keep the draft as a separate local chart, unlinked from the online chart.' }}</p>
+                          <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="keepAccountUpdateConflict(chart.id)">{{ locale() === 'it' ? 'Conserva bozza locale' : 'Keep local draft' }}</button>
+                          <button class="secondary" type="button" (click)="accountConflictReview.set(null); pendingAcceptRemote.set(null); pendingConflictMerge.set(null)">{{ locale() === 'it' ? 'Chiudi confronto' : 'Close comparison' }}</button>
+                        </div>
+                      } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="reviewAccountConflict(chart.id)">{{ locale() === 'it' ? 'Confronta versioni' : 'Compare versions' }}</button> }
+                    } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="reviewAccountConflict(chart.id)">{{ locale() === 'it' ? 'Confronta versioni' : 'Compare versions' }}</button> }
                   } @else {
                     <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="retryAccountUpdate(chart.id)">{{ locale() === 'it' ? 'Riprova modifica' : 'Retry change' }}</button>
                   }

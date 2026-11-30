@@ -116,6 +116,8 @@ pub(crate) struct ChartSummary {
 /// Native-only fields from an authenticated full snapshot. This is not a
 /// promise that the server data can be represented losslessly in the archive.
 #[cfg(feature="android-write-sync-experimental")]
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 pub(crate) struct RemoteChart {
     pub(crate) id:String,
     pub(crate) name:String,
