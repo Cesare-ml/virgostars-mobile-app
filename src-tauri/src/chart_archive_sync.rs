@@ -83,6 +83,14 @@ fn queue(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str,
     if !current { return Err("sync_conflict"); }
     let linked: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 OR mutation_id=?2)", params![chart.id,payload.mutation_id], |r| r.get(0)).map_err(|e| classify(&e))?;
     if linked { return Err("sync_conflict"); }
+    if version >= DELETE_SCHEMA_VERSION {
+        let delete_used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_delete_outbox WHERE mutation_id=?1)",[&payload.mutation_id],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if delete_used {return Err("sync_conflict");}
+    }
+    if version == UPDATE_SCHEMA_VERSION {
+        let update_used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE mutation_id=?1)",[&payload.mutation_id],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if update_used {return Err("sync_conflict");}
+    }
     let old: Option<(String,String,String)> = tx.query_row("SELECT profile_ref,mutation_id,payload_json FROM chart_sync_create_outbox WHERE chart_id=?1",
         [&chart.id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e| classify(&e))?;
     if let Some(old) = old {
@@ -120,7 +128,7 @@ fn acknowledge(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str, chart_i
     let mut session = open_session(paths, keys)?;
     let tx = session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| classify(&e))?;
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| classify(&e))?;
-    if version != SYNC_SCHEMA_VERSION && version != DELETE_SCHEMA_VERSION { return Err("sync_conflict"); }
+    if !(SYNC_SCHEMA_VERSION..=UPDATE_SCHEMA_VERSION).contains(&version) { return Err("sync_conflict"); }
     let matches: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1 AND profile_ref=?2 AND mutation_id=?3)",
         params![chart_id,profile,mutation_id], |r| r.get(0)).map_err(|e| classify(&e))?;
     if !matches {

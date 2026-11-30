@@ -115,7 +115,7 @@ fn response_parts_with_created(response: Response, max: usize, allow_created:boo
 }
 fn response_parts_with_statuses(response: Response, max: usize, allow_created:bool, allow_conflict:bool) -> Result<(u16, String, Vec<u8>), ()> {
     let status = response.status().as_u16();
-    if status != 200 && !(allow_created && status == 201) && !(allow_conflict && status == 409) {
+    if status != 200 && !(allow_created && status == 201) && !(allow_conflict && (status == 409 || status == 404)) {
         return Ok((status, String::new(), Vec::new()));
     }
     if response.content_length().is_some_and(|n| n > max as u64) {

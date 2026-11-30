@@ -291,6 +291,7 @@
             <button class="secondary" type="button" [disabled]="archiveBusy() || calculating()" (click)="requestArchiveSave()">{{ activeArchiveId() ? (locale() === 'it' ? 'Aggiorna tema salvato' : 'Update saved chart') : (locale() === 'it' ? 'Salva nell’archivio' : 'Save to archive') }}</button>
             @if (pendingArchiveUpdate()) { <div role="group"><p>{{ locale() === 'it' ? 'Sostituire i dati del tema salvato con quelli visualizzati?' : 'Replace the saved chart inputs with those shown?' }}</p><button class="secondary" type="button" [disabled]="archiveBusy() || calculating()" (click)="confirmArchiveUpdate()">{{ locale() === 'it' ? 'Conferma aggiornamento' : 'Confirm update' }}</button><button class="secondary" type="button" (click)="pendingArchiveUpdate.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button></div> }
             @if (archiveNotice() === 'saved') { <p role="status">{{ locale() === 'it' ? 'Tema salvato nell’archivio.' : 'Chart saved to the archive.' }}</p> }
+            @if (accountUpdateNotice(); as notice) { <p role="status">{{ notice }}</p> }
             @if (archiveState(); as archive) { @if (archive.kind !== 'ready') { <p role="alert">{{ archiveMessage(archive.kind) }}</p> @if (archive.kind === 'outcome_unknown') { <button class="secondary" type="button" [disabled]="archiveBusy()" (click)="refreshArchive()">{{ locale() === 'it' ? 'Ricarica archivio' : 'Reload archive' }}</button> } } }
             }
           </section>
@@ -428,6 +429,7 @@
         } @else {
         @if (archiveBusy()) { <p role="status">{{ locale() === 'it' ? 'Archivio in uso…' : 'Working with archive…' }}</p> }
         @if (accountCreateNotice(); as notice) { <p role="status">{{ notice }}</p> }
+        @if (accountUpdateNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (accountDeleteNotice(); as notice) { <p role="status">{{ notice }}</p> }
         @if (archiveChartError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile ricalcolare il tema: verifica i dati effemeridi.' : 'Unable to recalculate the chart: check the ephemeris data.' }}</p> }
         @if (archiveState(); as archive) {
@@ -439,6 +441,12 @@
               <div class="session-row"><div><strong>{{ chart.name || (locale() === 'it' ? 'Tema senza nome' : 'Untitled chart') }}</strong><small>{{ chart.utcIso }} · {{ chart.timeZone }} @if (chart.placeName) { · {{ chart.placeName }} }</small></div>
                 <div class="session-actions"><button class="secondary" type="button" [disabled]="archiveBusy() || calculating() || overlayBusy()" (click)="openArchivedChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button>
                 @if (accountCanCreate() && accountState() === 'connected') {
+                  @if (accountUpdateConflict() === chart.id) {
+                    <p>{{ locale() === 'it' ? 'Conservare la bozza come tema locale separato? Il collegamento a questo tema online sarà rimosso.' : 'Keep the draft as a separate local chart? Its link to the online chart will be removed.' }}</p>
+                    <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="keepAccountUpdateConflict(chart.id)">{{ locale() === 'it' ? 'Conserva bozza locale' : 'Keep local draft' }}</button>
+                  } @else {
+                    <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="retryAccountUpdate(chart.id)">{{ locale() === 'it' ? 'Riprova modifica' : 'Retry change' }}</button>
+                  }
                   @if (pendingAccountCreate() === chart.id) {
                     <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="sendAccountChart(chart)">{{ locale() === 'it' ? 'Conferma invio' : 'Confirm upload' }}</button>
                     <button class="secondary" type="button" [disabled]="accountBusy()" (click)="pendingAccountCreate.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
@@ -448,6 +456,7 @@
                   @if (accountDeleteConflict() === chart.id) {
                     <button class="secondary" type="button" [disabled]="accountBusy()" (click)="keepAccountDeleteConflict(chart.id)">{{ locale() === 'it' ? 'Conserva tema locale' : 'Keep local chart' }}</button>
                   } @else if (pendingAccountDelete() === chart.id) {
+                    <p>{{ locale() === 'it' ? 'L’eliminazione riguarda l’intero tema online, inclusi eventuali dati non visualizzati qui.' : 'Deletion removes the entire online chart, including data not shown here.' }}</p>
                     <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="deleteAccountChart(chart)">{{ locale() === 'it' ? 'Conferma eliminazione online e locale' : 'Confirm online and local deletion' }}</button>
                     <button class="secondary" type="button" [disabled]="accountBusy()" (click)="pendingAccountDelete.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
                   } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingAccountDelete.set(chart.id); accountDeleteNotice.set('')">{{ locale() === 'it' ? 'Elimina anche online' : 'Delete online too' }}</button> }
