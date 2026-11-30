@@ -332,6 +332,15 @@ preferences. A new-chart form cloned from account data and unsaved form edits
 still need a durable, privacy-safe lifecycle before automatic import can be
 enabled. These checks are locally tested; device account switching is not.
 
+A separate native draft-store prototype can persist one partial account-derived
+form per verified profile using authenticated encryption and a revisioned
+compare-and-swap. A discard is a revisioned tombstone so an older delayed
+write cannot restore it. Missing keys, tampering, expiry and cross-profile file
+substitution fail closed. An explicitly permissioned experimental native IPC
+uses the current verified session rather than accepting a profile from the
+WebView. The form UI does not call it yet, so it does not by itself establish
+autosave, draft restoration, device recovery or permission to write a chart.
+
 For a linked chart absent from the verified snapshot, the user can explicitly
 keep the existing chart on the device and unlink it. The operation revalidates
 the session, profile, snapshot, link and local record, and refuses to discard

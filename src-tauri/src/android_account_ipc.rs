@@ -227,6 +227,54 @@ pub struct AccountCreateRequest { chart:ChartRecordV1, payload:CreatePayload }
 #[derive(Serialize)]
 pub struct AccountCreateReply { version:u8, status:&'static str }
 
+#[derive(Deserialize)]
+#[serde(tag="operation",rename_all="snake_case",deny_unknown_fields)]
+pub enum AccountFormDraftRequest { Read, Commit {expected:u64,draft:Option<serde_json::Value>} }
+#[derive(Serialize)]
+pub struct AccountFormDraftReply {
+    version:u8,status:&'static str,
+    #[cfg(feature="android-write-sync-experimental")]
+    state:Option<crate::android_account_form_draft::DraftState>,
+    #[cfg(not(feature="android-write-sync-experimental"))]
+    state:Option<()>,
+}
+#[tauri::command]
+pub async fn account_form_draft(request:AccountFormDraftRequest)->AccountFormDraftReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        {
+            use crate::android_account_form_draft::{DraftError,DraftStore,FormDraft};
+            let result=(|| {
+                let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+                let folder=no_backup_folder().map_err(|_|DraftError::Unavailable)?;
+                let store=DraftStore::in_native_directory(&folder.join("account-form-drafts-v1"));
+                let keys=AndroidKeyStore::new(&folder.join("account-form-draft-key-v1"));
+                match request {
+                    AccountFormDraftRequest::Read=>coordinator.read_form_draft(&store,&keys,Instant::now()),
+                    AccountFormDraftRequest::Commit{expected,draft}=>{
+                        let draft=match draft {
+                            Some(value)=>{
+                                if value.to_string().len()>16*1024 {return Err(DraftError::Invalid);}
+                                Some(serde_json::from_value::<FormDraft>(value).map_err(|_|DraftError::Invalid)?)
+                            },None=>None,
+                        };
+                        coordinator.commit_form_draft(&store,&keys,expected,draft,Instant::now)
+                    }
+                }
+            })();
+            match result {
+                Ok(state)=>AccountFormDraftReply{version:1,status:"ok",state:Some(state)},
+                Err(error)=>AccountFormDraftReply{version:1,state:None,status:match error {
+                    DraftError::Authorization=>"authorization",DraftError::Locked=>"locked",DraftError::Corrupt=>"corrupt",
+                    DraftError::Conflict=>"conflict",DraftError::Invalid=>"invalid_request",DraftError::Unavailable=>"unconfirmed",
+                }},
+            }
+        }
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        {let _=request;AccountFormDraftReply{version:1,status:"not_available",state:None}}
+    }).await.unwrap_or(AccountFormDraftReply{version:1,status:"unconfirmed",state:None})
+}
+
 #[tauri::command]
 pub async fn account_create(request:Option<AccountCreateRequest>) -> AccountCreateReply {
     tauri::async_runtime::spawn_blocking(move || {
