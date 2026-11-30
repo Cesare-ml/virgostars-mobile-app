@@ -8,9 +8,21 @@ export type ConflictView=Readonly<{chartId:string;draft:ChartRecordV1;remote:Rem
 export type ConflictViewResult=Readonly<{kind:'ready';view:ConflictView}>|Readonly<{kind:'authorization'|'not_conflict'|'not_available'|'unavailable'}>;
 export type AcceptRemoteStatus='accepted'|'authorization'|'not_conflict'|'review_changed'|'remote_missing'|'unsupported'|'network'|'sync_unconfirmed'|'invalid_request'|'not_available'|'unavailable';
 export type MergeConflictStatus=Exclude<AcceptRemoteStatus,'accepted'>|'queued';
+export type KeepMissingStatus='kept'|'authorization'|'review_changed'|'sync_conflict'|'sync_unconfirmed'|'invalid_request'|'not_available'|'unavailable';
 export type MergeConflictRequest=Readonly<{chartId:string;reviewToken:string;chart:ChartRecordV1;payload:AccountChartCreate}>;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const text=(v:unknown,max:number):v is string=>typeof v==='string' && v.length<=max && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(v);
+export async function requestKeepMissing(transport:AccountTransport,chartId:string,remoteId:string):Promise<KeepMissingStatus> {
+  if(!transport.isNative()) return 'not_available';
+  if(!uuid.test(chartId) || !uuid.test(remoteId)) return 'invalid_request';
+  try {
+    const raw=await transport.invoke('account_keep_missing',{chartId,remoteId});
+    if(!raw || typeof raw!=='object' || Array.isArray(raw)) return 'sync_unconfirmed';
+    const r=raw as Record<string,unknown>, statuses=['kept','authorization','review_changed','sync_conflict','sync_unconfirmed','invalid_request','not_available','unavailable'];
+    return Object.keys(r).sort().join(',')==='status,version' && r['version']===1 && typeof r['status']==='string' && statuses.includes(r['status'])
+      ? r['status'] as KeepMissingStatus : 'sync_unconfirmed';
+  } catch {return 'sync_unconfirmed';}
+}
 function parseRemote(value:unknown):RemoteConflictChart|null {
   if(!value || typeof value!=='object' || Array.isArray(value)) return null;
   const r=value as Record<string,unknown>;

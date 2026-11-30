@@ -1,6 +1,6 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
-import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile,accountApplySnapshot,accountConflictView,accountAcceptRemote,accountMergeConflict} from './native/account';
+import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconcile,accountApplySnapshot,accountConflictView,accountAcceptRemote,accountMergeConflict,accountKeepMissing} from './native/account';
 import type {AccountUpdateStatus} from './native/account-update-contract';
 import type {InboundConflict} from './native/account-inbound-contract';
 import type {ConflictView} from './native/account-conflict-contract';
@@ -132,6 +132,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly accountSyncNotice=signal('');
   readonly accountInboundNotice=signal('');
   readonly accountInboundConflicts=signal<readonly InboundConflict[]>([]);
+  readonly pendingKeepMissing=signal<string|null>(null);
   readonly accountUpdateConflict=signal<string|null>(null);
   readonly accountConflictReview=signal<ConflictView|null>(null);
   readonly pendingAcceptRemote=signal<string|null>(null);
@@ -175,7 +176,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') this.clearAccountView();
-    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
+    if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountDeleteConflict.set(null);this.accountUpdateConflict.set(null);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);}
     try {
       if(operation==='sync' && this.accountState()==='connected') {
         const reconciliation=await accountReconcile();
@@ -342,6 +343,22 @@ export class AppComponent implements OnInit, OnDestroy {
     finally {this.accountBusy.set(false);this.wakeAccountSync();}
   }
   inboundConflict(id:string):InboundConflict|undefined {return this.accountInboundConflicts().find(item=>item.chartId===id);}
+  async keepMissingChart(id:string):Promise<void> {
+    const item=this.inboundConflict(id);
+    if(this.accountBusy() || this.archiveBusy() || this.accountState()!=='connected' || document.hidden ||
+      this.pendingKeepMissing()!==id || !item || item.reason!=='missing') return;
+    const epoch=++this.accountEpoch;this.accountBusy.set(true);
+    try {
+      const result=await accountKeepMissing(id,item.remoteId);
+      if(this.destroyed || epoch!==this.accountEpoch || document.hidden) return;
+      this.pendingKeepMissing.set(null);
+      if(result==='kept') {
+        this.accountInboundConflicts.update(items=>items.filter(current=>current.chartId!==id));
+        this.accountInboundNotice.set(this.locale()==='it'?'Tema conservato sul dispositivo e scollegato dall’account.':'Chart retained on the device and unlinked from the account.');
+      } else this.accountInboundNotice.set(this.locale()==='it'?'Scelta non confermata: aggiorna l’archivio e verifica lo stato del tema.':'Choice unconfirmed: refresh the library and check the chart status.');
+      await this.refreshArchive();
+    } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
+  }
   inboundRemote(id:string):AccountChart|undefined {
     const conflict=this.inboundConflict(id);return conflict && this.accountSynced()?this.accountCharts().find(item=>item.id===conflict.remoteId):undefined;
   }
@@ -1048,7 +1065,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private liveSkyGeneration = 0;
   private destroyed = false;
   private readonly onVisibilityChange = (): void => {
-    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingAccountAmbiguity.set(null);this.clearAccountView();}
+    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.clearAccountView();}
     else {if(this.accountState()==='pending' || this.accountState()==='connected' || this.accountState()==='resume_available') void this.accountAction('status');void this.refreshMoment();}
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);

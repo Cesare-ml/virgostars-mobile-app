@@ -443,6 +443,13 @@
               <div class="session-row"><div><strong>{{ chart.name || (locale() === 'it' ? 'Tema senza nome' : 'Untitled chart') }}</strong><small>{{ chart.utcIso }} · {{ chart.timeZone }} @if (chart.placeName) { · {{ chart.placeName }} }</small></div>
                 @if (inboundConflict(chart.id); as conflict) {
                   <p role="status">{{ conflict.reason === 'missing' ? (locale() === 'it' ? 'Tema non trovato online: la copia locale è conservata.' : 'Online chart not found: the local copy is retained.') : (locale() === 'it' ? 'Il tema online richiede un confronto: la copia locale è conservata.' : 'The online chart needs comparison: the local copy is retained.') }}</p>
+                  @if (conflict.reason === 'missing') {
+                    @if (pendingKeepMissing() === chart.id) {
+                      <p>{{ locale() === 'it' ? 'Il tema resterà sul dispositivo, ma non sarà più sincronizzato con questo tema online. Confermi?' : 'The chart will stay on this device but will no longer sync with this online chart. Confirm?' }}</p>
+                      <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="keepMissingChart(chart.id)">{{ locale() === 'it' ? 'Conferma copia locale' : 'Confirm local copy' }}</button>
+                      <button class="secondary" type="button" (click)="pendingKeepMissing.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+                    } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingKeepMissing.set(chart.id)">{{ locale() === 'it' ? 'Conserva come tema locale' : 'Keep as local chart' }}</button> }
+                  }
                   @if (inboundRemote(chart.id); as remote) { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="openAccountChart(remote)">{{ locale() === 'it' ? 'Apri versione online' : 'Open online version' }}</button> }
                 }
                 <div class="session-actions"><button class="secondary" type="button" [disabled]="archiveBusy() || accountBusy() || calculating() || overlayBusy()" (click)="openArchivedChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button>

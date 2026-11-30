@@ -517,6 +517,16 @@ impl LoginCoordinator {
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn keep_missing<T:SessionTransport>(&self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,
+        cache:&SnapshotCache,cache_keys:&dyn KeyStore,transport:&T,id:&str,remote_id:&str,now:impl Fn()->Instant)->Result<(),&'static str> {
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+        let (_,snapshot)=cache.prepare(session,cache_keys,now()).map_err(|_|"unavailable")?;
+        crate::chart_archive::chart_archive_inbound::keep_missing(paths,archive_keys,session,&snapshot.ok_or("unavailable")?,transport,id,remote_id,now)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn conflict_view<T:SessionTransport>(&self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,
         cache:&SnapshotCache,cache_keys:&dyn KeyStore,transport:&T,id:&str,now:impl Fn()->Instant)
         ->Result<crate::chart_archive::chart_archive_inbound::ConflictView,&'static str> {
