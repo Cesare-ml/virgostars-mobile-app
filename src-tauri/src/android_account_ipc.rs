@@ -18,6 +18,12 @@ const CONSENT: &str = "https://virgostars.it/collega-dispositivo";
 const CALLBACK: &str = "https://virgostars.it/android/oauth/callback";
 static ACCOUNT: OnceLock<LoginCoordinator> = OnceLock::new();
 
+#[cfg(feature="android-write-sync-experimental")]
+pub(crate) fn scoped_archive(paths:&crate::chart_archive::ArchivePaths,keys:&dyn crate::archive_keys::KeyStore,
+    request:&crate::chart_archive::ArchiveRequestV1,now_ms:i64)->Result<crate::chart_archive::ArchiveResponseV1,()> {
+    ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK)).archive_for_current_profile(paths,keys,request,now_ms,Instant::now())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountOperation {

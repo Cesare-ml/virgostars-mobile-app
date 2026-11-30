@@ -305,6 +305,15 @@ is not treated as an authenticated deletion. The scan is bounded and advances
 across passes. It neither imports remote-only charts nor supplies a complete
 conflict resolution workflow or account-isolated offline storage.
 
+The opt-in native archive now has a tested schema-5 ownership boundary for
+future account imports. Records explicitly marked as account-owned are visible
+only to the active, unexpired native session for that profile; unscoped archive
+calls see device-local records only. The profile is not supplied by the
+WebView. Existing local charts are never assigned to the first signed-in user.
+Builds without experimental write sync reject schema 5 as newer. No runtime
+path creates or migrates an archive to schema 5 yet, and remote-only charts
+are not imported; this is groundwork rather than an activated feature.
+
 For a linked chart absent from the verified snapshot, the user can explicitly
 keep the existing chart on the device and unlink it. The operation revalidates
 the session, profile, snapshot, link and local record, and refuses to discard

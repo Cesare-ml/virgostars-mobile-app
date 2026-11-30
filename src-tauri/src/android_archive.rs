@@ -141,7 +141,10 @@ pub async fn chart_archive(request:ArchiveRequestV1)->Result<ArchiveResponseV1,&
         let Ok(folder)=no_backup_folder() else { return failure(); };
         let Ok(duration)=SystemTime::now().duration_since(UNIX_EPOCH) else { return failure(); };
         let Ok(now)=i64::try_from(duration.as_millis()) else { return failure(); };
-        chart_archive::handle(&ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&request,now)
+        #[cfg(feature="android-write-sync-experimental")]
+        { crate::android_account_ipc::scoped_archive(&ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&request,now).unwrap_or_else(|_|failure()) }
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        { chart_archive::handle(&ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&request,now) }
     }).await {
         Ok(response)=>Ok(response),
         Err(crate::archive_worker::WorkerError::Busy)=>Ok(chart_archive::busy()),

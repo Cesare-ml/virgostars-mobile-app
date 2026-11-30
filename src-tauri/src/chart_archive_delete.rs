@@ -60,7 +60,7 @@ pub(super) fn context(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:
         params![chart.id,profile],|r|r.get(0)).optional().map_err(|e|classify(&e))?;
     let remote=remote.ok_or("not_linked")?;
     if !valid_id(&remote) {return Err("archive_corrupt");}
-    if version==UPDATE_SCHEMA_VERSION {
+    if version>=UPDATE_SCHEMA_VERSION {
         let updating:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE chart_id=?1)",[&chart.id],|r|r.get(0)).map_err(|e|classify(&e))?;
         if updating {return Err("sync_conflict");}
     }
@@ -82,9 +82,9 @@ fn queue(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:&ChartRecordV
     let tx=session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|classify(&e))?;
     let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
     if version==SYNC_SCHEMA_VERSION {tx.execute_batch(DELETE_SCHEMA).map_err(|e|classify(&e))?;}
-    else if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION {return Err("sync_conflict");}
+    else if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION && version!=OWNED_SCHEMA_VERSION {return Err("sync_conflict");}
     if !stored_chart_matches(&tx,chart)? {return Err("sync_conflict");}
-    if version==UPDATE_SCHEMA_VERSION {
+    if version>=UPDATE_SCHEMA_VERSION {
         let updating:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE chart_id=?1)",[&chart.id],|r|r.get(0)).map_err(|e|classify(&e))?;
         if updating {return Err("sync_conflict");}
     }
@@ -94,7 +94,7 @@ fn queue(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart:&ChartRecordV
     let used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE mutation_id=?1 UNION ALL SELECT 1 FROM chart_sync_create_outbox WHERE mutation_id=?1)",
         [&pending.mutation],|r|r.get(0)).map_err(|e|classify(&e))?;
     if used {return Err("sync_conflict");}
-    if version==UPDATE_SCHEMA_VERSION {
+    if version>=UPDATE_SCHEMA_VERSION {
         let used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE mutation_id=?1)",[&pending.mutation],|r|r.get(0)).map_err(|e|classify(&e))?;
         if used {return Err("sync_conflict");}
     }
@@ -115,6 +115,8 @@ fn finish(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart_id:&str,pend
         tx.execute("UPDATE chart_sync_delete_outbox SET state='conflict' WHERE chart_id=?1",[chart_id]).map_err(|e|classify(&e))?;
     } else {
         tx.execute("DELETE FROM chart_sync_delete_outbox WHERE chart_id=?1",[chart_id]).map_err(|e|classify(&e))?;
+        let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if version==OWNED_SCHEMA_VERSION {tx.execute("DELETE FROM chart_account_ownership WHERE chart_id=?1 AND profile_ref=?2",params![chart_id,profile]).map_err(|e|classify(&e))?;}
         let links=tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3",
             params![chart_id,profile,pending.remote]).map_err(|e|classify(&e))?;
         let charts=tx.execute("DELETE FROM saved_charts WHERE id=?1",[chart_id]).map_err(|e|classify(&e))?;
@@ -133,7 +135,7 @@ fn cancel_conflict(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart_id:
         let linked:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
         return if linked {Ok(())} else {Err("sync_conflict")};
     }
-    if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION {return Err("sync_conflict");}
+    if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION && version!=OWNED_SCHEMA_VERSION {return Err("sync_conflict");}
     let existing:Option<String>=session.connection.query_row("SELECT state FROM chart_sync_delete_outbox WHERE chart_id=?1 AND profile_ref=?2",params![chart_id,profile],|r|r.get(0)).optional().map_err(|e|classify(&e))?;
     if existing.is_none() {
         let linked:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
