@@ -9,6 +9,15 @@
     }
   </header>
 
+  @if (pendingMoment() && tab() !== 'new-chart') {
+    <div class="settings-card" role="status">
+      <p>{{ locale() === 'it' ? 'Hai un momento acquisito dalla scorciatoia. Apri il nuovo tema e scegli il luogo.' : 'A moment was captured by the shortcut. Open the new chart and choose a place.' }}</p>
+      <button type="button" (click)="openMoment()" [disabled]="calculating() || overlayBusy() || archiveBusy()">{{ locale() === 'it' ? 'Apri tema del momento' : 'Open chart of the moment' }}</button>
+    </div>
+  }
+  @if (momentAckError()) { <p role="alert">{{ locale() === 'it' ? 'Tema salvato, ma la scorciatoia non è stata rimossa. Potrebbe essere proposta di nuovo.' : 'Chart saved, but the shortcut could not be cleared. It may be offered again.' }}</p> }
+  @if (momentReadError()) { <div role="alert"><p>{{ locale() === 'it' ? 'Impossibile aprire i momenti acquisiti.' : 'Unable to open captured moments.' }}</p><button type="button" (click)="retryMoment()">{{ locale() === 'it' ? 'Riprova' : 'Retry' }}</button></div> }
+
   @if (uiPreferencesSaving() || chartPreferencesSaving()) { <p role="status">{{ locale() === 'it' ? 'Salvataggio impostazioni…' : 'Saving settings…' }}</p> }
   @if (startupChartMissing()) {
     <div class="settings-card" role="status"><p>{{ locale() === 'it' ? 'Il tema iniziale non è più nell’archivio. È stato selezionato il cielo attuale.' : 'The startup chart is no longer in the archive. Current sky has been selected.' }}</p>

@@ -7,7 +7,7 @@ Product decision: mobile should complement VirgoStars Desktop with *instant capt
 
 | Rank | Feature | Astrologer's workflow | Native integration | Dependencies / caveats |
 | --- | --- | --- | --- | --- |
-| P0 | Capture the moment | Record exact tap time, GPS and an eventual event chart | Android Quick Settings tile; iOS App Intent/Control/Action button | Current PR #7 only keeps a temporary session draft. Must first add encrypted profile-owned archive and a verified chart engine. System screenshot buttons cannot be globally hijacked. |
+| P0 | Capture the moment | Record the shortcut activation time and prepare a new chart | Android launcher shortcut; iOS App Intent/Control/Action button planned | Android prototype stores pending instants encrypted with Android Keystore, opens the app and asks for a place before saving. Device-specific key/gesture mapping is outside the app and is not guaranteed. iOS action and physical-device validation remain open. System screenshot buttons cannot be globally hijacked. |
 | P0 | Personalized event reminders | Alerts for transits to natal positions, ingress, lunations, stations, solar returns, planetary hour changes | Android local notifications/AlarmManager; iOS local notification scheduling | User opt-in and **verified** event UTC instants; OS delivery not guaranteed to the second. No endless background ephemeris polling. |
 | P0 | Astrological home widgets | Moon phase, next verified event, current planetary hour, Capture button | Android AppWidget/Glance; iOS WidgetKit / Controls | Cache only precomputed verified, time-stamped values; widgets are not continuously updated clocks and cannot imply zero latency. |
 | P1 | Calendar export | Export verified transits/consultation times and event notes to device calendar | Android calendar ACTION_INSERT dialog; iOS EventKit with user confirmation | Separate user action; do not request full read/write permissions for simple export. Keep private chart details hidden by default. |
@@ -49,6 +49,21 @@ Next integration requires a `NativeNotificationScheduler` interface that reports
 - On Android 14+ most fresh installs cannot assume permission for **exact alarms**. Evaluate whether a user-visible event truly needs exact precision and whether the app qualifies under policy; otherwise use inexact alternatives and explain delivery may be late.
 - Do not request `USE_EXACT_ALARM` for a general-purpose astrologer app unless its distribution use-case explicitly qualifies under Google Play policy.
 - No background continuous GPS, no AccessibilityService to hijack global keys, no secret battery-exemption prompts. User-owned shortcuts/tile widgets are explicit opt-ins.
+- Android launcher shortcut **Tema del momento** can be pinned by the user or
+  invoked through a device feature that supports app shortcuts. It records the
+  device clock when the shortcut Activity starts, not a guaranteed hardware
+  press timestamp; clock accuracy is not independently verified. The app opens
+  the new-chart form with that time, retains seconds and milliseconds and asks
+  the user to choose a location. It does not read GPS or save a chart until the
+  user confirms. Pending instants are AES-GCM encrypted with a dedicated Android
+  Keystore key in no-backup storage; filesystem metadata still reveals timing.
+  The entry is removed after the local chart save succeeds. If removal fails,
+  the app warns that the shortcut could be offered again. Up to 32 captures may
+  be pending. Key loss, corrupt files, clock errors and an interrupted write
+  fail closed. Kotlin and resources compiled in the generated Android project
+  and Rust passed a separate Android check. The complete APK build ran out of
+  disk space during dex assembly; device behavior has not been verified. iPhone Action button support
+  is planned and is not provided by this Android implementation.
 - A Quick Settings tile must respect lock screen, authentication, background launch restrictions and Android 14+ PendingIntent behavior.
 
 ## iOS differences

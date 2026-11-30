@@ -40,6 +40,7 @@ import {orderSynods,synodInstants} from './astro/synod-selection';
 import {filterWheelKleroi,type KleroiFilter} from './astro/kleroi-wheel';
 import {previousNewMoon} from './native/previous-new-moon';
 import type {PreviousNewMoon} from './native/previous-new-moon-contract';
+import {acknowledgeMoment,peekMoment,type MomentCapture} from './native/moment-shortcut';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
 type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
@@ -82,6 +83,34 @@ const messages = {
   styleUrl: './app.component.css'
 })
 export class AppComponent implements OnInit, OnDestroy {
+  readonly pendingMoment=signal<MomentCapture|null>(null);
+  readonly momentAckError=signal(false);
+  readonly momentReadError=signal(false);
+  private momentReadBusy=false;
+  private selectedMomentId:string|null=null;
+  private async refreshMoment():Promise<void> {
+    if(this.momentReadBusy || this.destroyed || document.hidden || this.runtime()!=='android' || !this.preferencesReady()) return;
+    this.momentReadBusy=true;
+    try {
+      const result=await peekMoment();
+      if(this.destroyed) return;
+      this.momentReadError.set(result.kind==='unavailable');
+      if(result.kind!=='ready' || !result.capture) return;
+      const capture=result.capture;
+      this.pendingMoment.set(capture);
+      if(this.tab()==='chart' && !this.calculating() && !this.overlayBusy() && !this.archiveBusy()) this.openMoment();
+    } finally {this.momentReadBusy=false;}
+  }
+  retryMoment():void {void this.refreshMoment();}
+  openMoment():void {
+    const capture=this.pendingMoment();
+    if(!capture || this.calculating() || this.overlayBusy() || this.archiveBusy() || this.tab()==='new-chart') return;
+    this.openNewChart();
+    if(this.tab()!=='new-chart') return;
+    const local=instantToCivilExact(capture.epochMs,this.timezone);
+    if(!local) {this.timeError.set('unknown_zone');return;}
+    this.utc=local.civil;this.occurrence=local.occurrence;this.selectedMomentId=capture.id;
+  }
   readonly accountState=signal<AccountStatus|'checking'|'not_available'>('checking');
   readonly accountBusy=signal(false);
   readonly accountError=signal<AccountFailure|null>(null);
@@ -635,7 +664,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private destroyed = false;
   private readonly onVisibilityChange = (): void => {
     if (document.hidden) {this.pauseLiveSky();this.stopSkyHold();this.accountCharts.set([]);this.accountSynced.set(false);}
-    else if(this.accountState()==='pending' || this.accountState()==='connected') void this.accountAction('status');
+    else {if(this.accountState()==='pending' || this.accountState()==='connected') void this.accountAction('status');void this.refreshMoment();}
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);
   private readonly navigationBase = signal<NavigationBase | null>(null);
@@ -726,6 +755,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   openNewChart(copyCurrent=false):void {
     if(this.calculating() || this.overlayBusy() || this.archiveBusy()) return;
+    this.selectedMomentId=null;
     if(this.chartIsSky() && this.chartPlace) this.skyPlace={...this.chartPlace};
     this.pauseLiveSky();++this.startupGeneration;
     this.newChartBackup={name:this.chartInputName,utc:this.utc,timezone:this.timezone,occurrence:this.occurrence,
@@ -744,7 +774,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const old=this.newChartBackup;
     if(old) {this.chartInputName=old.name;this.utc=old.utc;this.timezone=old.timezone;this.occurrence=old.occurrence;
       this.latitude=old.latitude;this.longitude=old.longitude;this.placeQuery.set(old.query);this.chosenPlace=old.place;}
-    this.newChartBackup=null;this.newChartError.set('');this.timeError.set('');
+    this.newChartBackup=null;this.selectedMomentId=null;this.newChartError.set('');this.timeError.set('');
     this.tab.set(this.chartResult()?.kind==='ready'?'chart':'archive');
   }
   async calculate(navigating = false, destination?: ChartPlace): Promise<void> {
@@ -791,7 +821,14 @@ export class AppComponent implements OnInit, OnDestroy {
           try {
             const response=await archiveOperation({operation:'save',chart:{id,...data}});
             this.archiveState.set(response);
-            if(response.kind==='ready') {savedId=id;this.lastFailedAutosave={signature,id};this.archiveNotice.set('saved');}
+            if(response.kind==='ready') {
+              savedId=id;this.lastFailedAutosave={signature,id};this.archiveNotice.set('saved');
+              const momentId=this.selectedMomentId;this.selectedMomentId=null;
+              if(momentId) {
+                const acknowledged=await acknowledgeMoment(momentId);this.momentAckError.set(!acknowledged);
+                if(acknowledged && this.pendingMoment()?.id===momentId) {this.pendingMoment.set(null);void this.refreshMoment();}
+              }
+            }
             else return;
           } finally {this.archiveBusy.set(false);}
         } else return;
@@ -1300,6 +1337,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.uiPreferencesError.set(!ui.persisted);this.chartPreferencesError.set(!chart.persisted);
     this.preferencesReady.set(true);
     void this.initializeStartup();
+    void this.refreshMoment();
   }
 
   ngOnInit(): void {
@@ -1310,7 +1348,7 @@ export class AppComponent implements OnInit, OnDestroy {
     invoke<RuntimeInfo>('runtime_info')
       .then(info => {
         if (info.schema_version === 1 && info.mode === 'prototype') {
-          this.runtime.set(info.platform);
+          this.runtime.set(info.platform);void this.refreshMoment();
         }
       })
       .catch(() => this.runtime.set(null)); // Expected in the browser.

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="moment_shortcut_label">Chart of the moment</string>
+    <string name="moment_shortcut_error">Unable to capture the moment. Open VirgoStars and try again.</string>
+</resources>

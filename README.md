@@ -43,6 +43,15 @@ Settings offer light/dark presentation, Italian/English, house system and aspect
 
 Android users can save, search, update, reopen and delete chart inputs in a local encrypted archive. **Save** in the new-chart form stores the inputs before calculating; if saving fails, calculation does not proceed. Reopening recalculates the chart and therefore needs compatible ephemeris data. Choose the startup sky or a saved chart in Options. The navigator supports repeated stepping, calendar-field adjustments, confirmed update and saving a separate election chart. The archive is bound to this app installation and excluded from Android backup: uninstalling the app or losing its key makes it unrecoverable. It is experimental and has no account, synchronization, export or recovery. [Implementation and verification](docs/ARCHIVE_CORE_EXPERIMENT.md).
 
+The experimental Android launcher shortcut **Tema del momento** opens a new
+chart using the device time recorded when the shortcut starts, even if the app
+was closed. Choose a place and save explicitly. Some devices can assign app
+shortcuts to their own hardware gestures; availability is device-specific and
+the app does not intercept system key combinations. Physical-device and iPhone
+shortcut support remain unverified. On a launcher supporting app shortcuts,
+long-press the app icon to find the action and, if offered, pin it to the home
+screen. [Details](docs/NATIVE_ASTROLOGER_TOOLKIT.md).
+
 Local builds require the sibling `astrological-assets` checkout. The build stages only individually hash-verified glyphs into ignored local build output under the existing private-use approval; this does not clear public redistribution of the resulting APK. See [chart assets and rights](docs/CHART_SYMBOLS.md).
 
 ## Idee e sviluppo delle funzioni native

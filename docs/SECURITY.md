@@ -16,6 +16,18 @@ Android city search uses a bundled desktop catalog copied to private storage aft
 
 On iOS, an explicitly temporary path calculates without saving and retains at most 20 selected charts in app memory until reload or process termination. It does not write those charts to WebView storage or claim a persistent, encrypted archive. Synthetic tests cover this path; OS memory, backups and device lifecycle behavior have not been independently reviewed.
 
+On Android the launcher shortcut for a chart of the moment encrypts each pending
+device-clock instant with a dedicated Android Keystore AES-GCM key in the
+no-backup directory. The random filename is authenticated with the ciphertext;
+filesystem timestamps still reveal when a file was created. The app asks for
+the place and does not silently save a chart or read location. It acknowledges
+the pending event after a successful local chart save; failed acknowledgement
+can lead to the event being offered again. A lost key or unreadable event is not
+automatically erased. The shortcut has not been validated on a physical device.
+Its exported Activity accepts only the fixed action and ignores all extras;
+other apps can nevertheless explicitly invoke that action and fill the bounded
+queue or open the app. No chart is created without the user's confirmation.
+
 The opt-in previous-new-moon command accepts a bounded Julian instant and returns an opaque status or a time and longitude; it receives no names, paths or coordinates. It runs at most one bounded search at a time and keeps the provider locked throughout, preventing mixed ephemeris versions. The in-memory UI result is discarded when its chart changes or ephemerides are replaced. See [methods and validation limits](LOTS.md).
 
 The user can choose DE441, USNO, Chiron and fixed-star catalogue data using the platform file picker. Bytes cross the local WebView/native bridge in bounded chunks and are written to app-private storage; file names and paths are not sent to native commands. A temporary file is removed after failure or cancellation, or on the next app start after interruption; the previous installed data is kept until successful replacement, and the USNO set is committed as one bundle. Validation checks structure and sample computations, not authenticity or a trusted checksum; no ephemeris file or star catalogue is bundled or downloaded by the application. The catalogue is app-private but is not encrypted as part of the chart archive; its interpretation strings are not returned to the interface.

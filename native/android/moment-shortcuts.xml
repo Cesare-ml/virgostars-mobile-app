@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="moment-chart-v1" android:enabled="true"
+        android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/moment_shortcut_label">
+        <intent android:action="it.virgostars.mobile.MOMENT_CHART"
+            android:targetPackage="it.virgostars.mobile"
+            android:targetClass="it.virgostars.mobile.MomentShortcutActivity" />
+    </shortcut>
+</shortcuts>
