@@ -7,6 +7,7 @@ use super::chart_archive_delete::{
 use super::*;
 use crate::android_chart_snapshot::{RemoteChart, VerifiedSnapshot};
 use crate::android_connected_session::{self, SessionTransport, VerifiedSession};
+use rusqlite::OptionalExtension;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -256,6 +257,51 @@ enum Check {
     Missing,
     Unresolved,
     Interrupted,
+}
+
+/// Import one verified online chart as an account-owned archive record.
+/// This isolated primitive is intentionally not called by the UI or a timer:
+/// lifecycle-safe presentation must be in place before automatic activation.
+pub(crate) fn import_one<T:LifecycleTransport+SessionTransport>(
+    paths:&ArchivePaths, keys:&dyn KeyStore, session:&VerifiedSession,
+    snapshot:&VerifiedSnapshot, transport:&T, remote_id:&str, now:impl Fn()->Instant,
+) -> Result<String,Failure> {
+    if !valid_id(remote_id) {return Err("invalid_request");}
+    let profile=session.profile_ref();
+    if session.remaining_seconds(now())==0 || snapshot.profile_ref()!=profile || !session.scope().can_write() {return Err("authorization");}
+    let remote=snapshot.remote_charts().map_err(|_|"unavailable")?.into_iter().find(|r|r.id==remote_id).ok_or("remote_missing")?;
+    android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+    if let Some(link)=links(paths,keys,profile)?.into_iter().find(|link|link.remote==remote_id) {return Ok(link.id);}
+    let id=new_mutation()?;let chart=projected(&id,&remote).ok_or("unsupported")?;
+    let link=Link{id:id.clone(),remote:remote_id.into(),chart:chart.clone(),pending:false};
+    match check(transport,session,&link,&chart)? {
+        Check::Match(_)=>{},Check::Missing=>return Err("remote_missing"),
+        Check::Unresolved=>return Err("review_changed"),Check::Interrupted=>return Err("network"),
+    }
+    android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+    let _guard=ARCHIVE_LOCK.lock().unwrap_or_else(|p|p.into_inner());
+    let mut archive=open_session(paths,keys)?;
+    let tx=archive.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|classify(&e))?;
+    let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if version==SCHEMA_VERSION {tx.execute_batch(super::chart_archive_sync::SYNC_SCHEMA).map_err(|e|classify(&e))?;}
+    if version<=SYNC_SCHEMA_VERSION {tx.execute_batch(super::chart_archive_delete::DELETE_SCHEMA).map_err(|e|classify(&e))?;}
+    if version<=DELETE_SCHEMA_VERSION {tx.execute_batch(super::chart_archive_update::UPDATE_SCHEMA).map_err(|e|classify(&e))?;}
+    if version<=UPDATE_SCHEMA_VERSION {tx.execute_batch(OWNED_SCHEMA).map_err(|e|classify(&e))?;}
+    let existing:Option<String>=tx.query_row("SELECT chart_id FROM chart_sync_create_links WHERE profile_ref=?1 AND remote_sync_id=?2",params![profile,remote_id],|r|r.get(0))
+        .optional().map_err(|e|classify(&e))?;
+    if let Some(existing)=existing {return if valid_id(&existing) {Ok(existing)} else {Err("archive_corrupt")};}
+    let count:i64=tx.query_row("SELECT COUNT(*) FROM saved_charts",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if count>=MAX_CHARTS {return Err("archive_full");}
+    let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_|"archive_unavailable")?.as_millis();
+    let stamp=i64::try_from(stamp).map_err(|_|"archive_unavailable")?;
+    let mutation=new_mutation()?;
+    tx.execute("INSERT INTO saved_charts VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",params![id,chart.name,chart.utc_iso,chart.time_zone,chart.lat_micro,chart.lng_micro,chart.place_name,stamp]).map_err(|e|classify(&e))?;
+    tx.execute("INSERT INTO chart_sync_create_links VALUES(?1,?2,?3,?4,?5)",params![id,profile,mutation,remote_id,remote.revision.to_string()]).map_err(|e|classify(&e))?;
+    tx.execute("INSERT INTO chart_account_ownership VALUES(?1,?2)",params![id,profile]).map_err(|e|classify(&e))?;
+    if session.remaining_seconds(now())==0 {return Err("authorization");}
+    tx.commit().map_err(|e|classify(&e))?;
+    persist(paths,keys,&archive.connection).map_err(|_|"sync_unconfirmed")?;
+    Ok(id)
 }
 fn check<T: LifecycleTransport>(
     transport: &T,
@@ -974,6 +1020,40 @@ mod tests {
             )
             .unwrap();
         persist(&f.paths, &f.keys, &archive.connection).unwrap();
+    }
+    #[test]
+    fn import_is_profile_scoped_durable_idempotent_and_atomic_on_write_failure() {
+        let f=Fixture::new();let server=server(0);let now=Instant::now();let session=session(&server,now);
+        let remote_id="77777777-7777-4777-8777-777777777777";
+        let mut online=remote();online["syncId"]=remote_id.into();let snap=snapshot(PROFILE,vec![online]);
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snapshot(OTHER,vec![]),&server,remote_id,||now),Err("authorization")));
+        server.mode.set(1);
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now),Err("review_changed")));
+        server.mode.set(0);fs::create_dir(&f.paths.staging).unwrap();
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now),Err("sync_unconfirmed")));
+        fs::remove_dir(&f.paths.staging).unwrap();
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
+        let imported=import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now).unwrap();
+        assert_ne!(imported,LOCAL);assert_eq!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now).unwrap(),imported);
+        let list=ArchiveRequestV1{protocol_version:1,operation:"list".into(),chart:None,id:None};
+        let owned=handle_scoped(&f.paths,&f.keys,&list,1,Some(PROFILE)).charts.unwrap();
+        let other=handle_scoped(&f.paths,&f.keys,&list,1,Some(OTHER)).charts.unwrap();
+        assert_eq!(owned.len(),2);assert_eq!(other.len(),1);assert_eq!(other[0].id,LOCAL);
+        assert!(owned.iter().any(|chart|chart.id==imported && chart.name=="New"));
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now+Duration::from_secs(61)),Err("authorization")));
+    }
+    #[test]
+    fn import_refuses_unrepresentable_and_revoked_online_charts() {
+        let f=Fixture::new();let server=server(0);let now=Instant::now();let session=session(&server,now);
+        let remote_id="77777777-7777-4777-8777-777777777777";
+        let mut online=remote();online["syncId"]=remote_id.into();online["birth"]["timeUnknown"]=true.into();online["birth"]["localTime"]=serde_json::Value::Null;
+        let snap=snapshot(PROFILE,vec![online]);
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now),Err("unsupported")));
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
+        let mut online=remote();online["syncId"]=remote_id.into();let snap=snapshot(PROFILE,vec![online]);
+        server.mode.set(3);server.sessions.set(2);
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now),Err("authorization")));
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
     }
     #[test]
     fn keeping_missing_chart_requires_current_owner_and_retains_record() {
