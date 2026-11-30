@@ -435,6 +435,7 @@ pub(crate) fn keep_missing<T: SessionTransport>(
     if create || delete || update { return Err("sync_conflict"); }
     let removed = tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3", params![id,profile,remote_id]).map_err(|e| classify(&e))?;
     if removed != 1 { return Err("review_changed"); }
+    if version==OWNED_SCHEMA_VERSION {tx.execute("DELETE FROM chart_account_ownership WHERE chart_id=?1 AND profile_ref=?2",params![id,profile]).map_err(|e|classify(&e))?;}
     if session.remaining_seconds(now()) == 0 { return Err("authorization"); }
     tx.commit().map_err(|e| classify(&e))?;
     persist(paths, keys, &archive.connection).map_err(|_| "sync_unconfirmed")
@@ -537,6 +538,8 @@ pub(crate) fn resolve_with_remote<T: LifecycleTransport + SessionTransport>(
         (changed, linked)
     } else {
         let linked=tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3",params![id,profile,draft.remote]).map_err(|e|classify(&e))?;
+        let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+        if version==OWNED_SCHEMA_VERSION {tx.execute("DELETE FROM chart_account_ownership WHERE chart_id=?1 AND profile_ref=?2",params![id,profile]).map_err(|e|classify(&e))?;}
         let changed = tx
             .execute("DELETE FROM saved_charts WHERE id=?1", [id])
             .map_err(|e| classify(&e))?;

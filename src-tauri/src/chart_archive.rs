@@ -36,6 +36,7 @@ const SCHEMA_VERSION: i64 = 1;
 const SYNC_SCHEMA_VERSION: i64 = 2;
 const DELETE_SCHEMA_VERSION: i64 = 3;
 const UPDATE_SCHEMA_VERSION: i64 = 4;
+const OWNED_SCHEMA_VERSION: i64 = 5;
 const LEGACY_FILE_NAME: &str = "charts-v1.sqlite3";
 const SEALED_FILE_NAME: &str = "charts-v2.vsarchive";
 const STAGING_FILE_NAME: &str = "charts-v2.vsarchive.tmp";
@@ -202,6 +203,15 @@ const SCHEMA: &str = "CREATE TABLE saved_charts (
      ) STRICT;
      PRAGMA user_version = 1;";
 
+/// A v5 archive is never opened by older or non-write-sync builds. This table
+/// only marks records imported from an account; existing device-local records
+/// are not silently assigned to whichever user happens to sign in first.
+#[cfg(all(test, feature = "android-write-sync-experimental"))]
+const OWNED_SCHEMA:&str="CREATE TABLE chart_account_ownership (
+    chart_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_charts(id) ON DELETE CASCADE,
+    profile_ref TEXT NOT NULL CHECK(length(profile_ref)=36)
+  ) STRICT; PRAGMA user_version=5;";
+
 /// An empty database at the current schema, in memory only.
 fn fresh_connection() -> Result<Connection, Failure> {
     let connection = Connection::open_in_memory().map_err(|error| classify(&error))?;
@@ -221,7 +231,8 @@ fn check_connection(connection: &Connection) -> Result<(), Failure> {
         connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|error| classify(&error))?;
     match version {
         SCHEMA_VERSION => Ok(()),
-        SYNC_SCHEMA_VERSION | DELETE_SCHEMA_VERSION | UPDATE_SCHEMA_VERSION => {
+        SYNC_SCHEMA_VERSION | DELETE_SCHEMA_VERSION | UPDATE_SCHEMA_VERSION
+        | OWNED_SCHEMA_VERSION if version != OWNED_SCHEMA_VERSION || cfg!(feature = "android-write-sync-experimental") => {
             // Never treat an unrelated/newer v2 database as our sync archive.
             connection.prepare("SELECT chart_id,profile_ref,mutation_id,payload_json FROM chart_sync_create_outbox LIMIT 0")
                 .and_then(|_| connection.prepare("SELECT chart_id,profile_ref,mutation_id,remote_sync_id,revision FROM chart_sync_create_links LIMIT 0"))
@@ -230,9 +241,18 @@ fn check_connection(connection: &Connection) -> Result<(), Failure> {
                 connection.prepare("SELECT chart_id,profile_ref,remote_sync_id,mutation_id,chart_token,base_account_sync_id,state FROM chart_sync_delete_outbox LIMIT 0")
                     .map_err(|_| "archive_corrupt")?;
             }
-            if version == UPDATE_SCHEMA_VERSION {
+            if version >= UPDATE_SCHEMA_VERSION {
                 connection.prepare("SELECT chart_id,profile_ref,remote_sync_id,mutation_id,baseline_json,target_json,chart_token,state FROM chart_sync_update_outbox LIMIT 0")
                     .map_err(|_| "archive_corrupt")?;
+            }
+            if version == OWNED_SCHEMA_VERSION {
+                connection.prepare("SELECT chart_id,profile_ref FROM chart_account_ownership LIMIT 0").map_err(|_| "archive_corrupt")?;
+                let mut stmt=connection.prepare("SELECT o.chart_id,o.profile_ref,s.id,l.profile_ref FROM chart_account_ownership o LEFT JOIN saved_charts s ON s.id=o.chart_id LEFT JOIN chart_sync_create_links l ON l.chart_id=o.chart_id").map_err(|_| "archive_corrupt")?;
+                let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Option<String>>(3)?))).map_err(|_| "archive_corrupt")?;
+                for row in rows {
+                    let (id,owner,chart,linked_owner)=row.map_err(|_| "archive_corrupt")?;
+                    if !valid_id(&id) || !valid_id(&owner) || chart.as_deref()!=Some(id.as_str()) || linked_owner.as_deref()!=Some(owner.as_str()) {return Err("archive_corrupt");}
+                }
             }
             Ok(())
         }
@@ -324,6 +344,8 @@ fn save(connection: &mut Connection, chart: &ChartRecordV1, now_ms: i64, limit: 
 
 fn delete(connection: &Connection, id: &str) -> Result<(), Failure> {
     ensure_chart_editable(connection, id)?;
+    let version:i64=connection.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if version==OWNED_SCHEMA_VERSION {connection.execute("DELETE FROM chart_account_ownership WHERE chart_id=?1",[id]).map_err(|e|classify(&e))?;}
     match connection.execute("DELETE FROM saved_charts WHERE id=?1", [id]) {
         Ok(0) => Err("not_found"),
         Ok(_) => Ok(()),
@@ -335,7 +357,7 @@ fn delete(connection: &Connection, id: &str) -> Result<(), Failure> {
 /// deletions are unsupported. This applies even in builds without sync enabled.
 fn ensure_chart_editable(connection: &Connection, id: &str) -> Result<(), Failure> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|e| classify(&e))?;
-    if (SYNC_SCHEMA_VERSION..=UPDATE_SCHEMA_VERSION).contains(&version) {
+    if (SYNC_SCHEMA_VERSION..=OWNED_SCHEMA_VERSION).contains(&version) {
         let locked: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1 UNION ALL SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1)",
             [id], |row| row.get(0)).map_err(|e| classify(&e))?;
@@ -556,8 +578,20 @@ fn open_session(paths: &ArchivePaths, keys: &dyn KeyStore) -> Result<Session, Fa
     Ok(Session { connection: fresh_connection()? })
 }
 
-fn outcome(paths: &ArchivePaths, connection: &Connection) -> Result<Outcome, Failure> {
+fn outcome(paths: &ArchivePaths, connection: &Connection, profile:Option<&str>) -> Result<Outcome, Failure> {
     let mut charts = list(connection)?;
+    let version:i64=connection.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if version == OWNED_SCHEMA_VERSION {
+        let mut stmt=connection.prepare("SELECT chart_id,profile_ref FROM chart_account_ownership").map_err(|e|classify(&e))?;
+        let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|classify(&e))?;
+        let mut hidden=std::collections::HashSet::new();
+        for row in rows {
+            let (id,owner)=row.map_err(|e|classify(&e))?;
+            if !valid_id(&id) || !valid_id(&owner) {return Err("archive_corrupt");}
+            if Some(owner.as_str())!=profile {hidden.insert(id);}
+        }
+        charts.retain(|chart|!hidden.contains(&chart.id));
+    }
     // Older versions could persist an update earlier than creation when the device clock moved
     // backwards. Clamp only the returned metadata; reading must never rewrite the archive.
     for chart in &mut charts {
@@ -568,28 +602,41 @@ fn outcome(paths: &ArchivePaths, connection: &Connection) -> Result<Outcome, Fai
     Ok(Outcome { charts, legacy_present: paths.allow_legacy && paths.legacy.exists() })
 }
 
+#[cfg(test)]
 fn run(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, now_ms: i64, limit: i64) -> Result<Outcome, Failure> {
+    run_scoped(paths,keys,request,now_ms,limit,None)
+}
+fn owned_access(connection:&Connection,id:&str,profile:Option<&str>)->Result<bool,Failure> {
+    let version:i64=connection.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if version!=OWNED_SCHEMA_VERSION {return Ok(true);}
+    let denied:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_account_ownership WHERE chart_id=?1 AND (?2 IS NULL OR profile_ref != ?2))",params![id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
+    Ok(!denied)
+}
+fn run_scoped(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, now_ms: i64, limit: i64, profile:Option<&str>) -> Result<Outcome, Failure> {
     if request.protocol_version != PROTOCOL_VERSION {
         return Err("invalid_request");
     }
+    if profile.is_some_and(|p|!valid_id(p)) {return Err("invalid_request");}
     // Validate completely before touching the disk.
     let _guard = ARCHIVE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match (request.operation.as_str(), &request.chart, &request.id) {
         ("list", None, None) => {
             let session = open_session(paths, keys)?;
-            outcome(paths, &session.connection)
+            outcome(paths, &session.connection,profile)
         }
         ("save", Some(chart), None) if valid_record(chart) => {
             let mut session = open_session(paths, keys)?;
+            if !owned_access(&session.connection,&chart.id,profile)? {return Err("not_found");}
             save(&mut session.connection, chart, now_ms, limit)?;
-            let response = outcome(paths, &session.connection)?;
+            let response = outcome(paths, &session.connection,profile)?;
             persist(paths, keys, &session.connection)?;
             Ok(response)
         }
         ("delete", None, Some(id)) if valid_id(id) => {
             let session = open_session(paths, keys)?;
+            if !owned_access(&session.connection,id,profile)? {return Err("not_found");}
             delete(&session.connection, id)?;
-            let response = outcome(paths, &session.connection)?;
+            let response = outcome(paths, &session.connection,profile)?;
             persist(paths, keys, &session.connection)?;
             Ok(response)
         }
@@ -599,7 +646,7 @@ fn run(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, no
             if paths.legacy.exists() && paths.sealed.exists() {
                 fs::remove_file(&paths.legacy).map_err(|_| "archive_unavailable")?;
             }
-            outcome(paths, &session.connection)
+            outcome(paths, &session.connection,profile)
         }
         _ => Err("invalid_request"),
     }
@@ -607,7 +654,10 @@ fn run(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, no
 
 /// Pure entry point, separated from Tauri so it can be unit tested.
 pub fn handle(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, now_ms: i64) -> ArchiveResponseV1 {
-    match run(paths, keys, request, now_ms, MAX_CHARTS) {
+    handle_scoped(paths,keys,request,now_ms,None)
+}
+pub(crate) fn handle_scoped(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveRequestV1, now_ms: i64,profile:Option<&str>) -> ArchiveResponseV1 {
+    match run_scoped(paths, keys, request, now_ms, MAX_CHARTS,profile) {
         Ok(outcome) => ArchiveResponseV1 {
             protocol_version: PROTOCOL_VERSION,
             status: "ok",
@@ -616,6 +666,18 @@ pub fn handle(paths: &ArchivePaths, keys: &dyn KeyStore, request: &ArchiveReques
         },
         Err(status) => failure(status),
     }
+}
+
+#[cfg(all(test, feature="android-write-sync-experimental"))]
+pub(crate) fn test_mark_owned(paths:&ArchivePaths,keys:&dyn KeyStore,id:&str,profile:&str) {
+    let _guard=ARCHIVE_LOCK.lock().unwrap();let archive=open_session(paths,keys).unwrap();
+    archive.connection.execute_batch(chart_archive_sync::SYNC_SCHEMA).unwrap();
+    archive.connection.execute_batch(chart_archive_delete::DELETE_SCHEMA).unwrap();
+    archive.connection.execute_batch(chart_archive_update::UPDATE_SCHEMA).unwrap();
+    archive.connection.execute_batch(OWNED_SCHEMA).unwrap();
+    archive.connection.execute("INSERT INTO chart_sync_create_links VALUES(?1,?2,'cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd','1')",params![id,profile]).unwrap();
+    archive.connection.execute("INSERT INTO chart_account_ownership VALUES(?1,?2)",params![id,profile]).unwrap();
+    persist(paths,keys,&archive.connection).unwrap();
 }
 
 #[cfg(test)]
@@ -713,6 +775,45 @@ mod tests {
     }
     fn go(archive: &TempArchive, keys: &FakeKeyStore, request: &ArchiveRequestV1, now_ms: i64) -> ArchiveResponseV1 {
         handle(&archive.paths, keys, request, now_ms)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn account_owned_records_are_hidden_and_not_mutable_by_another_profile() {
+        const OWNER:&str="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        const OTHER:&str="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let archive=TempArchive::new("owners");let keys=FakeKeyStore::empty();
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_A,"Local")),1).status,"ok");
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_B,"Owned")),2).status,"ok");
+        {
+            let _guard=ARCHIVE_LOCK.lock().unwrap();let session=open_session(&archive.paths,&keys).unwrap();
+            session.connection.execute_batch(chart_archive_sync::SYNC_SCHEMA).unwrap();
+            session.connection.execute_batch(chart_archive_delete::DELETE_SCHEMA).unwrap();
+            session.connection.execute_batch(chart_archive_update::UPDATE_SCHEMA).unwrap();
+            session.connection.execute_batch(OWNED_SCHEMA).unwrap();
+            session.connection.execute("INSERT INTO chart_sync_create_links VALUES(?1,?2,'cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd','1')",params![ID_B,OWNER]).unwrap();
+            session.connection.execute("INSERT INTO chart_account_ownership VALUES(?1,?2)",params![ID_B,OWNER]).unwrap();
+            persist(&archive.paths,&keys,&session.connection).unwrap();
+        }
+        for profile in [None,Some(OTHER)] {
+            let response=handle_scoped(&archive.paths,&keys,&list_request(),3,profile);
+            assert_eq!(response.charts.unwrap().iter().map(|c|c.id.as_str()).collect::<Vec<_>>(),[ID_A]);
+            assert_eq!(handle_scoped(&archive.paths,&keys,&save_request(record(ID_B,"Stolen")),4,profile).status,"not_found");
+            assert_eq!(handle_scoped(&archive.paths,&keys,&delete_request(ID_B),4,profile).status,"not_found");
+        }
+        let response=handle_scoped(&archive.paths,&keys,&list_request(),5,Some(OWNER));
+        assert_eq!(response.charts.unwrap().len(),2);
+        assert_eq!(handle_scoped(&archive.paths,&keys,&list_request(),5,Some("bad")).status,"invalid_request");
+        assert_eq!(handle_scoped(&archive.paths,&keys,&delete_request(ID_B),6,Some(OWNER)).status,"sync_locked");
+        assert_eq!(handle_scoped(&archive.paths,&keys,&list_request(),7,Some(OWNER)).charts.unwrap().len(),2);
+    }
+
+    #[cfg(not(feature = "android-write-sync-experimental"))]
+    #[test]
+    fn account_owned_schema_is_refused_when_write_sync_is_disabled() {
+        let connection=fresh_connection().unwrap();
+        connection.execute_batch("PRAGMA user_version=5;").unwrap();
+        assert_eq!(check_connection(&connection),Err("archive_newer"));
     }
 
     /// A plain SQLite archive of the first prototype, as it was written then.

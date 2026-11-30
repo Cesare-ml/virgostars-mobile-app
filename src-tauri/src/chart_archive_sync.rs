@@ -77,6 +77,7 @@ fn queue(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str,
     let mut session = open_session(paths, keys)?;
     let tx = session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| classify(&e))?;
     let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|e| classify(&e))?;
+    if !owned_access(&tx,&chart.id,Some(profile))? { return Err("not_found"); }
     if version == SCHEMA_VERSION { tx.execute_batch(SYNC_SCHEMA).map_err(|e| classify(&e))?; }
     let current: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM saved_charts WHERE id=?1 AND name=?2 AND utc_iso=?3 AND time_zone=?4 AND lat_micro=?5 AND lng_micro=?6 AND place_name=?7)",
         params![chart.id,chart.name,chart.utc_iso,chart.time_zone,chart.lat_micro,chart.lng_micro,chart.place_name], |r| r.get(0)).map_err(|e| classify(&e))?;
@@ -87,7 +88,7 @@ fn queue(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str,
         let delete_used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_delete_outbox WHERE mutation_id=?1)",[&payload.mutation_id],|r|r.get(0)).map_err(|e|classify(&e))?;
         if delete_used {return Err("sync_conflict");}
     }
-    if version == UPDATE_SCHEMA_VERSION {
+    if version >= UPDATE_SCHEMA_VERSION {
         let update_used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE mutation_id=?1)",[&payload.mutation_id],|r|r.get(0)).map_err(|e|classify(&e))?;
         if update_used {return Err("sync_conflict");}
     }
@@ -128,7 +129,7 @@ fn acknowledge(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str, chart_i
     let mut session = open_session(paths, keys)?;
     let tx = session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| classify(&e))?;
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| classify(&e))?;
-    if !(SYNC_SCHEMA_VERSION..=UPDATE_SCHEMA_VERSION).contains(&version) { return Err("sync_conflict"); }
+    if !(SYNC_SCHEMA_VERSION..=OWNED_SCHEMA_VERSION).contains(&version) { return Err("sync_conflict"); }
     let matches: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1 AND profile_ref=?2 AND mutation_id=?3)",
         params![chart_id,profile,mutation_id], |r| r.get(0)).map_err(|e| classify(&e))?;
     if !matches {

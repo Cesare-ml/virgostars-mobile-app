@@ -63,6 +63,16 @@ pub(crate) struct LoginCoordinator {
     persistent: bool,
 }
 impl LoginCoordinator {
+    /// Archive access is serialized with sign-out/account replacement. The
+    /// WebView never chooses a profile; an expired or absent session sees only
+    /// the device-local records.
+    #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn archive_for_current_profile(&self,paths:&crate::chart_archive::ArchivePaths,keys:&dyn KeyStore,
+        request:&crate::chart_archive::ArchiveRequestV1,now_ms:i64,now:Instant)->Result<crate::chart_archive::ArchiveResponseV1,()> {
+        let state=self.state.lock().map_err(|_|())?;
+        let profile=match &*state {State::Connected(session) if session.remaining_seconds(now)>0=>Some(session.profile_ref()),_=>None};
+        Ok(crate::chart_archive::handle_scoped(paths,keys,request,now_ms,profile))
+    }
     pub(crate) fn new(consent: &str, redirect: &str) -> Self {
         Self {
             state: Mutex::new(State::Idle),
@@ -769,6 +779,36 @@ mod tests {
             profile_changed: false,
         };
         (browser, transport, callback)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn archive_profile_comes_from_live_native_session_and_expires() {
+        use crate::chart_archive::{self,ArchivePaths,ArchiveRequestV1,ChartRecordV1};
+        use crate::android_token_exchange::UnverifiedGrant;
+        let fixture=Fixture::new();let paths=ArchivePaths::in_folder(&fixture.0);let keys=FakeKeyStore::empty();
+        let id="11111111-1111-4111-8111-111111111111";
+        let chart=ChartRecordV1{id:id.into(),name:"Synthetic".into(),utc_iso:"2001-02-03T04:05:06.000Z".into(),time_zone:"UTC".into(),lat_micro:0,lng_micro:0,place_name:String::new()};
+        let save=ArchiveRequestV1{protocol_version:1,operation:"save".into(),chart:Some(chart),id:None};
+        assert_eq!(chart_archive::handle(&paths,&keys,&save,1).status,"ok");chart_archive::test_mark_owned(&paths,&keys,id,PROFILE);
+        let list=ArchiveRequestV1{protocol_version:1,operation:"list".into(),chart:None,id:None};
+        let now=Instant::now();let coordinator=LoginCoordinator::new_persistent(CONSENT,REDIRECT);
+        assert!(coordinator.archive_for_current_profile(&paths,&keys,&list,1,now).unwrap().charts.unwrap().is_empty());
+        let mut server=Transport{challenge:String::new(),profile:PROFILE,snapshot_sequence:Cell::new(1),snapshot_status:Cell::new(200),
+            recheck_status:Cell::new(200),write_scope:false,session_calls:Cell::new(0),reject_recheck:false,profile_changed:false};
+        let session=android_connected_session::verify(&server,UnverifiedGrant::synthetic(TokenScope::Read,now+Duration::from_secs(60)),||now).ok().unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(session));
+        assert_eq!(coordinator.archive_for_current_profile(&paths,&keys,&list,1,now).unwrap().charts.unwrap().len(),1);
+        assert!(coordinator.archive_for_current_profile(&paths,&keys,&list,1,now+Duration::from_secs(61)).unwrap().charts.unwrap().is_empty());
+        server.profile="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let other=android_connected_session::verify(&server,UnverifiedGrant::synthetic(TokenScope::Read,now+Duration::from_secs(60)),||now).ok().unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(other));
+        assert!(coordinator.archive_for_current_profile(&paths,&keys,&list,1,now).unwrap().charts.unwrap().is_empty());
+        assert_eq!(coordinator.archive_for_current_profile(&paths,&keys,&save,1,now).unwrap().status,"not_found");
+        *coordinator.state.lock().unwrap()=State::DisconnectPending;
+        assert!(coordinator.archive_for_current_profile(&paths,&keys,&list,1,now).unwrap().charts.unwrap().is_empty());
+        *coordinator.state.lock().unwrap()=State::Idle;
+        assert!(coordinator.archive_for_current_profile(&paths,&keys,&list,1,now).unwrap().charts.unwrap().is_empty());
     }
 
     #[cfg(feature = "android-write-sync-experimental")]

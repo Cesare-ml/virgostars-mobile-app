@@ -78,7 +78,7 @@ fn queue(
     }
     if version == SYNC_SCHEMA_VERSION || version == DELETE_SCHEMA_VERSION {
         tx.execute_batch(UPDATE_SCHEMA).map_err(|e| classify(&e))?;
-    } else if version != UPDATE_SCHEMA_VERSION {
+    } else if version != UPDATE_SCHEMA_VERSION && version != OWNED_SCHEMA_VERSION {
         return Err("not_linked");
     }
     if !stored_chart_matches(&tx, original)? {
@@ -142,7 +142,7 @@ fn pending(
         .connection
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|e| classify(&e))?;
-    if version != UPDATE_SCHEMA_VERSION {
+    if version != UPDATE_SCHEMA_VERSION && version != OWNED_SCHEMA_VERSION {
         return Ok(None);
     }
     let row:Option<(String,String,String,String,Option<String>,String)>=session.connection.query_row(
@@ -480,6 +480,8 @@ pub(crate) fn keep_conflict_for_session(
         .map_err(|e| classify(&e))?;
     let unlinked=tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2 AND remote_sync_id=?3",
         params![id,profile,item.remote]).map_err(|e|classify(&e))?;
+    let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if version==OWNED_SCHEMA_VERSION {tx.execute("DELETE FROM chart_account_ownership WHERE chart_id=?1 AND profile_ref=?2",params![id,profile]).map_err(|e|classify(&e))?;}
     if changed != 1 || removed != 1 || unlinked != 1 {
         return Err("sync_conflict");
     }
