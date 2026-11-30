@@ -58,6 +58,8 @@ pub(crate) struct LoginCoordinator {
     state: Mutex<State>,
     #[cfg(feature = "android-write-sync-experimental")]
     inbound_cursor: Mutex<Option<(String,String)>>,
+    #[cfg(feature = "android-write-sync-experimental")]
+    import_cursor: Mutex<Option<(String,String)>>,
     consent: String,
     redirect: String,
     persistent: bool,
@@ -78,6 +80,8 @@ impl LoginCoordinator {
             state: Mutex::new(State::Idle),
             #[cfg(feature = "android-write-sync-experimental")]
             inbound_cursor: Mutex::new(None),
+            #[cfg(feature = "android-write-sync-experimental")]
+            import_cursor: Mutex::new(None),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
             persistent: false,
@@ -89,6 +93,8 @@ impl LoginCoordinator {
             state: Mutex::new(State::Idle),
             #[cfg(feature = "android-write-sync-experimental")]
             inbound_cursor: Mutex::new(None),
+            #[cfg(feature = "android-write-sync-experimental")]
+            import_cursor: Mutex::new(None),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
             persistent: true,
@@ -511,6 +517,24 @@ impl LoginCoordinator {
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
+    pub(crate) fn import_cached_snapshot<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
+        &self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,cache:&SnapshotCache,cache_keys:&dyn KeyStore,
+        transport:&T,now:impl Fn()->Instant)->Result<crate::chart_archive::chart_archive_inbound::ImportReport,&'static str> {
+        // Keep account changes serialized through snapshot read and archive commit.
+        // This method is not exposed to the UI or scheduled automatically yet.
+        let state=self.state.lock().map_err(|_|"unavailable")?;
+        let State::Connected(session)=&*state else{return Err("authorization");};
+        android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
+        let (_,snapshot)=cache.prepare(session,cache_keys,now()).map_err(|_|"unavailable")?;
+        let snapshot=snapshot.ok_or("unavailable")?;
+        let mut cursor=self.import_cursor.lock().map_err(|_|"unavailable")?;
+        let after=cursor.as_ref().and_then(|(profile,id)|if profile==session.profile_ref(){Some(id.as_str())}else{None});
+        let pass=crate::chart_archive::chart_archive_inbound::import_pass(paths,archive_keys,session,&snapshot,transport,after,now)?;
+        *cursor=pass.next.map(|id|(session.profile_ref().to_owned(),id));
+        Ok(pass.report)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn reconcile_cached_snapshot<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
         &self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,cache:&SnapshotCache,cache_keys:&dyn KeyStore,
         transport:&T,protected:Option<&str>,now:impl Fn()->Instant)->Result<crate::chart_archive::chart_archive_inbound::InboundReport,&'static str> {
@@ -779,6 +803,61 @@ mod tests {
             profile_changed: false,
         };
         (browser, transport, callback)
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn import_cursor_is_bound_to_the_verified_profile_and_resumes_safely() {
+        use crate::android_chart_snapshot::VerifiedSnapshot;
+        use crate::android_token_exchange::UnverifiedGrant;
+        use crate::chart_archive::ArchivePaths;
+        use crate::chart_archive::chart_archive_delete::{LifecycleResponse,LifecycleTransport};
+        struct Server {profile:Cell<&'static str>}
+        impl SessionTransport for Server {
+            fn get_session(&self,_:&str,_:&str,_:Duration,_:usize)->Result<SessionResponse,()> {
+                Ok(SessionResponse{status:200,content_type:"application/json".into(),body:format!(
+                    r#"{{"contractVersion":1,"status":"active","scope":"chart_sync:read chart_sync:charts:write","profileRef":"{}"}}"#,self.profile.get()).into_bytes()})
+            }
+        }
+        impl LifecycleTransport for Server {
+            fn post_lifecycle(&self,_:&str,_:&str,body:&str,_:Duration,_:usize)->Result<LifecycleResponse,()> {
+                let request:serde_json::Value=serde_json::from_str(body).unwrap();let id=request["syncId"].as_str().unwrap();
+                Ok(LifecycleResponse{status:200,content_type:"application/json".into(),body:format!(
+                    r#"{{"contractVersion":1,"syncId":"{id}","chartToken":"{}"}}"#,"a".repeat(64)).into_bytes()})
+            }
+        }
+        fn snapshot(profile:&str,ids:&[&str])->VerifiedSnapshot {
+            let charts:Vec<_>=ids.iter().map(|id|serde_json::json!({"contractVersion":1,"syncId":id,"name":"Synthetic","kind":"unclassified",
+                "birth":{"localDate":"2001-02-03","localTime":"04:05:06","timeUnknown":false,"timeZoneIana":"UTC","resolvedInstantUtc":null,"utcOffsetSeconds":null},
+                "place":{"mode":"manual","label":"","cityRef":null,"latitudeMicrodegrees":0,"longitudeMicrodegrees":0},"sex":null,"groups":[],"notes":null,"isAccountChart":false,
+                "revision":1,"updatedAt":"2026-11-20T12:00:00.000Z"})).collect();
+            let body=serde_json::json!({"contractVersion":1,"cursor":{"epoch":profile,"changeSeq":"5"},"charts":charts});
+            VerifiedSnapshot::from_cached(profile,Zeroizing::new(serde_json::to_vec(&body).unwrap())).ok().unwrap()
+        }
+        const OTHER:&str="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let ids=["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444"];
+        let fixture=Fixture::new();let paths=ArchivePaths::in_folder(&fixture.0);let archive_keys=FakeKeyStore::empty();
+        let cache=SnapshotCache::in_native_directory(&fixture.0);let cache_keys=FakeKeyStore::empty();cache.provision_key(&cache_keys).unwrap();
+        let now=Instant::now();let server=Server{profile:Cell::new(PROFILE)};
+        let grant=||UnverifiedGrant::synthetic(TokenScope::ReadAndChartWrite,now+Duration::from_secs(60));
+        let first=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        let (baseline,_)=cache.prepare(&first,&cache_keys,now).unwrap();cache.commit(&first,&cache_keys,baseline,snapshot(PROFILE,&ids),||now).unwrap();
+        let coordinator=LoginCoordinator::new_persistent(CONSENT,REDIRECT);
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(first));
+        let first_report=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,||now).unwrap();
+        let first_json=serde_json::to_value(first_report).unwrap();assert_eq!(first_json["imported"].as_array().unwrap().len(),3);assert_eq!(first_json["more"],true);
+        server.profile.set(OTHER);
+        let second=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        let (baseline,_)=cache.prepare(&second,&cache_keys,now).unwrap();cache.commit(&second,&cache_keys,baseline,snapshot(OTHER,&ids[..1]),||now).unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(second));
+        let other_report=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,||now).unwrap();
+        assert_eq!(serde_json::to_value(other_report).unwrap()["imported"].as_array().unwrap().len(),1);
+        server.profile.set(PROFILE);
+        let restored=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        *coordinator.state.lock().unwrap()=State::Connected(Arc::new(restored));
+        let last=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,||now).unwrap();
+        assert_eq!(serde_json::to_value(last).unwrap()["imported"].as_array().unwrap().len(),1);
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
