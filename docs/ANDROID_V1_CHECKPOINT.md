@@ -280,16 +280,29 @@ field, a non-default classification or the account-chart designation is present.
 Checked deletion otherwise removes the complete online chart. A full baseline or
 another verified concurrency mechanism is required before production deletion.
 
+While a verified account session is active and the app is in the foreground, a
+bounded reconciliation pass retries persisted creates, updates and prepared
+deletions before refreshing the remote snapshot. It uses the original encrypted
+mutation and stops after an uncertain network result; conflicts remain stored
+and are surfaced for an explicit choice. The report is profile-bound and calls
+out work for which the current session lacks permission. Passes are retried on
+connection/foreground and on a timer; they do not run while the app is closed.
+The app also attempts to resume a previously consented persistent session when
+it returns to the foreground or connectivity returns. An ambiguous refresh is
+not replayed: the existing recovery-required state remains authoritative.
+Unprepared offline deletions, importing remote-only charts, complete inbound
+reconciliation and field-level conflict merging are not provided by this pass.
+
 Synthetic native tests exercise these paths without a real server; Android
 ARM64 compilation does not establish a device test. The current app endpoints
 are fixed to the public VirgoStars service while Android server writes remain
 staging-only, so this code cannot yet create charts against the public backend.
 Before release, provide a reachable verified test environment and App Link,
 validate the native civil-time boundary, implement recovery for rejected
-operations and test interruption and account switching on devices. Automated
-bidirectional reconciliation and field-by-field conflict merging are not yet
-implemented. Checked writes are an experimental path, not production write
-synchronization.
+operations and test interruption and account switching on devices. Automatic
+outbox retry is experimental; bidirectional reconciliation and field-by-field
+conflict merging are not yet complete. Checked writes are an experimental path,
+not production write synchronization.
 
 Before enabling the Android path:
 

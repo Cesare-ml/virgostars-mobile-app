@@ -3,6 +3,7 @@ import {requestAccount,type AccountOperation,type AccountResult} from './account
 import {requestAccountCreate,type AccountCreateRequest,type AccountCreateStatus} from './account-create-contract';
 import {requestAccountDelete,type AccountDeleteRequest,type AccountDeleteStatus} from './account-delete-contract';
 import {requestAccountUpdate,type AccountUpdateRequest,type AccountUpdateStatus} from './account-update-contract';
+import {requestAccountReconcile,type ReconcileResult} from './account-reconcile-contract';
 
 export function accountOperation(operation:AccountOperation):Promise<AccountResult> {
   return requestAccount({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},operation);
@@ -16,4 +17,7 @@ export function accountDelete(request:AccountDeleteRequest):Promise<AccountDelet
 }
 export function accountUpdate(request:AccountUpdateRequest):Promise<AccountUpdateStatus> {
   return requestAccountUpdate({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},request);
+}
+export function accountReconcile():Promise<ReconcileResult> {
+  return requestAccountReconcile({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)});
 }

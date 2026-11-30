@@ -325,3 +325,35 @@ pub async fn account_update(request:AccountUpdateRequest)->AccountCreateReply {
         AccountCreateReply{version:1,status}
     }).await.unwrap_or(AccountCreateReply{version:1,status:"sync_unconfirmed"})
 }
+
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct AccountReconcileReply {
+    version:u8,
+    status:&'static str,
+    #[cfg(feature="android-write-sync-experimental")]
+    report:Option<crate::chart_archive::chart_archive_reconcile::Report>,
+    #[cfg(not(feature="android-write-sync-experimental"))]
+    report:Option<()>,
+}
+
+#[tauri::command]
+pub async fn account_reconcile()->AccountReconcileReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        {
+            let result=(|| {
+                let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+                let folder=no_backup_folder().map_err(|_|"archive_unavailable")?;
+                coordinator.reconcile_outbox(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&AndroidHttpsTransport,Instant::now)
+            })();
+            match result {
+                Ok(report)=>AccountReconcileReply{version:1,status:"ok",report:Some(report)},
+                Err("authorization")=>AccountReconcileReply{version:1,status:"authorization",report:None},
+                Err(_)=>AccountReconcileReply{version:1,status:"unavailable",report:None},
+            }
+        }
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        {AccountReconcileReply{version:1,status:"not_available",report:None}}
+    }).await.unwrap_or(AccountReconcileReply{version:1,status:"unavailable",report:None})
+}
