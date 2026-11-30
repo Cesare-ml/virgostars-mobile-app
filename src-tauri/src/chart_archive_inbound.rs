@@ -8,12 +8,13 @@ use super::*;
 use crate::android_chart_snapshot::{RemoteChart, VerifiedSnapshot};
 use crate::android_connected_session::{self, SessionTransport, VerifiedSession};
 use rusqlite::OptionalExtension;
-use std::collections::HashMap;
+use std::collections::{HashMap,HashSet};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 const MAX_NETWORK_CHECKS: usize = 3;
 const MAX_UNRESOLVED: usize = 100;
+const MAX_IMPORT_SCAN: usize = 100;
 
 struct Link {
     id: String,
@@ -45,6 +46,15 @@ pub(crate) struct Pass {
     pub(crate) report: InboundReport,
     pub(crate) next: Option<String>,
 }
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+pub(crate) struct ImportIssue { remote_id:String, reason:&'static str }
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+pub(crate) struct ImportReport {
+    imported:Vec<String>, issues:Vec<ImportIssue>, more:bool, interrupted:bool,
+}
+pub(crate) struct ImportPass {pub(crate) report:ImportReport,pub(crate) next:Option<String>}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ConflictView {
@@ -302,6 +312,42 @@ pub(crate) fn import_one<T:LifecycleTransport+SessionTransport>(
     tx.commit().map_err(|e|classify(&e))?;
     persist(paths,keys,&archive.connection).map_err(|_|"sync_unconfirmed")?;
     Ok(id)
+}
+
+/// Bounded, resumable import scan. A server rejection for one chart is
+/// reported and does not starve later charts; an uncertain result is retried
+/// from the previous cursor so a committed write can be discovered on replay.
+/// It remains disconnected from automatic foreground sync until account UI
+/// drafts are protected across session transitions.
+pub(crate) fn import_pass<T:LifecycleTransport+SessionTransport>(
+    paths:&ArchivePaths, keys:&dyn KeyStore, session:&VerifiedSession,
+    snapshot:&VerifiedSnapshot, transport:&T, after:Option<&str>, now:impl Fn()->Instant,
+) -> Result<ImportPass,Failure> {
+    if after.is_some_and(|id|!valid_id(id)) {return Err("invalid_request");}
+    if session.remaining_seconds(now())==0 || snapshot.profile_ref()!=session.profile_ref() || !session.scope().can_write() {return Err("authorization");}
+    let profile=session.profile_ref();
+    let existing:HashSet<String>=links(paths,keys,profile)?.into_iter().map(|link|link.remote).collect();
+    let mut remote=snapshot.remote_charts().map_err(|_|"unavailable")?;
+    remote.sort_by(|a,b|a.id.cmp(&b.id));
+    let mut report=ImportReport{imported:vec![],issues:vec![],more:false,interrupted:false};
+    let mut last=after.map(str::to_owned);let mut scanned=0usize;let mut attempted=0usize;
+    for chart in remote {
+        if after.is_some_and(|id|chart.id.as_str()<=id) {continue;}
+        if scanned>=MAX_IMPORT_SCAN || (!existing.contains(&chart.id) && attempted>=MAX_NETWORK_CHECKS) {report.more=true;break;}
+        scanned+=1;
+        if existing.contains(&chart.id) {last=Some(chart.id);continue;}
+        attempted+=1;
+        match import_one(paths,keys,session,snapshot,transport,&chart.id,&now) {
+            Ok(id)=>report.imported.push(id),
+            Err("unsupported")=>report.issues.push(ImportIssue{remote_id:chart.id.clone(),reason:"unsupported"}),
+            Err("review_changed"|"remote_missing")=>report.issues.push(ImportIssue{remote_id:chart.id.clone(),reason:"changed"}),
+            Err("network"|"sync_unconfirmed"|"archive_full")=>{report.interrupted=true;break;},
+            Err(error)=>return Err(error),
+        }
+        last=Some(chart.id);
+    }
+    let next=if report.more || report.interrupted {last} else {None};
+    Ok(ImportPass{report,next})
 }
 fn check<T: LifecycleTransport>(
     transport: &T,
@@ -944,6 +990,7 @@ mod tests {
                 return Ok(LifecycleResponse{status:200,content_type,body:format!(r#"{{"contractVersion":1,"status":"applied","syncId":"{remote}","revision":"3"}}"#).into_bytes()});
             }
             match self.mode.get() {
+                4 => Err(()),
                 1 => Ok(LifecycleResponse {
                     status: 409,
                     content_type,
@@ -1054,6 +1101,41 @@ mod tests {
         server.mode.set(3);server.sessions.set(2);
         assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now),Err("authorization")));
         assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
+    }
+    #[test]
+    fn import_scan_advances_past_unsupported_charts_in_bounded_batches() {
+        let f=Fixture::new();let server=server(0);let now=Instant::now();let session=session(&server,now);
+        let ids=["33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444",
+            "55555555-5555-4555-8555-555555555555","66666666-6666-4666-8666-666666666666"];
+        let mut charts=vec![remote()];
+        for (index,id) in ids.iter().enumerate() {
+            let mut item=remote();item["syncId"]=(*id).into();
+            if index==0 {item["birth"]["timeUnknown"]=true.into();item["birth"]["localTime"]=serde_json::Value::Null;}
+            charts.push(item);
+        }
+        let snap=snapshot(PROFILE,charts);
+        assert!(matches!(import_pass(&f.paths,&f.keys,&session,&snap,&server,Some("not-a-cursor"),||now),Err("invalid_request")));
+        assert!(matches!(import_pass(&f.paths,&f.keys,&session,&snapshot(OTHER,vec![]),&server,None,||now),Err("authorization")));
+        let first=import_pass(&f.paths,&f.keys,&session,&snap,&server,None,||now).unwrap();
+        assert_eq!(first.report.imported.len(),2);assert_eq!(first.report.issues.len(),1);
+        assert_eq!(first.report.issues[0].remote_id,ids[0]);assert_eq!(first.report.issues[0].reason,"unsupported");
+        assert!(first.report.more);assert_eq!(first.next.as_deref(),Some(ids[2]));
+        let second=import_pass(&f.paths,&f.keys,&session,&snap,&server,first.next.as_deref(),||now).unwrap();
+        assert_eq!(second.report.imported.len(),1);assert!(!second.report.more);assert!(second.next.is_none());
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),4);
+        let scan=import_pass(&f.paths,&f.keys,&session,&snap,&server,None,||now).unwrap();
+        assert!(scan.report.imported.is_empty());assert_eq!(scan.report.issues.len(),1);
+    }
+    #[test]
+    fn interrupted_import_scan_retries_the_same_chart() {
+        let f=Fixture::new();let server=server(0);let now=Instant::now();let session=session(&server,now);
+        let id="33333333-3333-4333-8333-333333333333";let mut item=remote();item["syncId"]=id.into();
+        let snap=snapshot(PROFILE,vec![item]);server.mode.set(4);
+        let failed=import_pass(&f.paths,&f.keys,&session,&snap,&server,None,||now).unwrap();
+        assert!(failed.report.interrupted);assert!(failed.report.imported.is_empty());assert!(failed.next.is_none());
+        server.mode.set(0);
+        let retried=import_pass(&f.paths,&f.keys,&session,&snap,&server,failed.next.as_deref(),||now).unwrap();
+        assert_eq!(retried.report.imported.len(),1);assert!(!retried.report.interrupted);
     }
     #[test]
     fn keeping_missing_chart_requires_current_owner_and_retains_record() {
