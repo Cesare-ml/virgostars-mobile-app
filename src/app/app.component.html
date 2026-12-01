@@ -414,6 +414,8 @@
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('close')">{{ locale() === 'it' ? 'Completa disconnessione' : 'Complete disconnect' }}</button>
           } @else {
             <p>{{ accountCanCreate() ? (locale() === 'it' ? 'Puoi inviare i temi locali all’account.' : 'You can send local charts to the account.') : (locale() === 'it' ? 'I temi dell’account sono mostrati in sola lettura.' : 'Account charts are shown read-only.') }}</p>
+            @if (accountCanCreate()) { <p>{{ locale() === 'it' ? 'I temi online compatibili vengono importati nell’archivio cifrato di questo account. Le versioni precedenti dell’app non possono aprire l’archivio aggiornato.' : 'Compatible online charts are imported into this account’s encrypted archive. Older app versions cannot open the updated archive.' }}</p> }
+            @if (accountImportNotice()) { <p role="status">{{ accountImportNotice() }}</p> }
             @if (accountSavedForm(); as form) {
               <p>{{ locale() === 'it' ? 'Bozza cifrata disponibile' : 'Encrypted draft available' }}: {{ form.draft?.name || (locale() === 'it' ? 'senza nome' : 'untitled') }}</p>
               <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="resumeAccountForm()">{{ locale() === 'it' ? 'Riprendi bozza' : 'Resume draft' }}</button>
@@ -436,6 +438,7 @@
             @for (chart of accountCharts(); track chart.id) {
               <div class="session-row"><div><strong>{{ chart.name }}</strong><small>{{ chart.localDate }} · {{ chart.localTime ?? (locale() === 'it' ? 'Ora sconosciuta' : 'Unknown time') }} @if (chart.timeZone) { · {{ chart.timeZone }} } @if (chart.placeName) { · {{ chart.placeName }} }</small></div>
                 <div class="session-actions"><button class="secondary" type="button" [disabled]="accountBusy() || calculating() || overlayBusy() || archiveBusy()" (click)="openAccountChart(chart)">{{ locale() === 'it' ? 'Apri' : 'Open' }}</button></div></div>
+              @if (importIssue(chart.id); as issue) { <p role="status">{{ issue.reason === 'unsupported' ? (locale() === 'it' ? 'Importazione non disponibile: alcuni dati non sono rappresentabili senza perdita.' : 'Import unavailable: some data cannot be represented without loss.') : (locale() === 'it' ? 'Il tema online è cambiato o non è disponibile: verrà verificato di nuovo.' : 'The online chart changed or is unavailable; it will be checked again.') }}</p> }
               @if (pendingAccountAmbiguity()?.id === chart.id) {
                 <div role="group" [attr.aria-label]="locale() === 'it' ? 'Scegli l’occorrenza dell’ora' : 'Choose the time occurrence'">
                   <p>{{ locale() === 'it' ? 'Quest’ora locale si è verificata due volte. Quale occorrenza vuoi usare?' : 'This local time occurred twice. Which occurrence should be used?' }}</p>

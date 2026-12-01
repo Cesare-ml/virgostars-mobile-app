@@ -416,6 +416,38 @@ pub async fn account_reconcile()->AccountReconcileReply {
 }
 
 #[derive(Serialize)]
+pub struct AccountImportReply {
+    version:u8,status:&'static str,
+    #[cfg(feature="android-write-sync-experimental")]
+    report:Option<crate::chart_archive::chart_archive_inbound::ImportReport>,
+    #[cfg(not(feature="android-write-sync-experimental"))]
+    report:Option<()>,
+}
+#[tauri::command]
+pub async fn account_import_snapshot(binding:String)->AccountImportReply {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature="android-write-sync-experimental")]
+        {
+            let result=(|| {
+                let coordinator=ACCOUNT.get_or_init(||LoginCoordinator::new_persistent(CONSENT,CALLBACK));
+                let folder=no_backup_folder().map_err(|_|"unavailable")?;
+                let cache_keys=AndroidKeyStore::new(&folder.join("account-cache-key-v1"));
+                let cache=SnapshotCache::in_native_directory(&folder.join("account-snapshots-v1"));
+                coordinator.import_cached_snapshot(&crate::chart_archive::ArchivePaths::mobile(&folder),&AndroidKeyStore::new(&folder),&cache,&cache_keys,&AndroidHttpsTransport,&binding,Instant::now)
+            })();
+            match result {
+                Ok(report)=>AccountImportReply{version:1,status:"ok",report:Some(report)},
+                Err("authorization")=>AccountImportReply{version:1,status:"authorization",report:None},
+                Err("pending_creates")=>AccountImportReply{version:1,status:"pending_creates",report:None},
+                Err(_)=>AccountImportReply{version:1,status:"unavailable",report:None},
+            }
+        }
+        #[cfg(not(feature="android-write-sync-experimental"))]
+        {let _=binding;AccountImportReply{version:1,status:"not_available",report:None}}
+    }).await.unwrap_or(AccountImportReply{version:1,status:"unavailable",report:None})
+}
+
+#[derive(Serialize)]
 pub struct AccountInboundReply {
     version:u8,status:&'static str,
     #[cfg(feature="android-write-sync-experimental")]

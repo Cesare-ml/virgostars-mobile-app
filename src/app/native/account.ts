@@ -8,6 +8,7 @@ import {requestAccountInbound,type InboundResult} from './account-inbound-contra
 import {requestConflictView,requestAcceptRemote,requestMergeConflict,requestKeepMissing,type ConflictViewResult,type AcceptRemoteStatus,type MergeConflictRequest,type MergeConflictStatus,type KeepMissingStatus} from './account-conflict-contract';
 import {validChartRecord} from './chart-archive-contract';
 import {requestAccountFormDraft,type AccountFormDraft,type AccountFormDraftResult} from './account-form-draft-contract';
+import {requestAccountImport,type AccountImportResult} from './account-import-contract';
 
 export function accountOperation(operation:AccountOperation):Promise<AccountResult> {
   return requestAccount({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},operation);
@@ -45,4 +46,7 @@ export function accountFormDraftRead():Promise<AccountFormDraftResult> {
 }
 export function accountFormDraftCommit(expected:number,draft:AccountFormDraft|null,binding:string):Promise<AccountFormDraftResult> {
   return requestAccountFormDraft({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},{operation:'commit',binding,expected,draft});
+}
+export function accountImportSnapshot(binding:string):Promise<AccountImportResult> {
+  return requestAccountImport({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},binding);
 }

@@ -51,8 +51,11 @@ pub(crate) struct Pass {
 pub(crate) struct ImportIssue { remote_id:String, reason:&'static str }
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
+pub(crate) struct ImportedChart {chart_id:String,remote_id:String}
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 pub(crate) struct ImportReport {
-    imported:Vec<String>, issues:Vec<ImportIssue>, more:bool, interrupted:bool,
+    imported:Vec<ImportedChart>, linked:Vec<String>, issues:Vec<ImportIssue>, more:bool, interrupted:bool, interruption:Option<&'static str>,
 }
 pub(crate) struct ImportPass {pub(crate) report:ImportReport,pub(crate) next:Option<String>}
 #[derive(Serialize)]
@@ -195,6 +198,14 @@ fn links(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str) -> Result<Vec
     Ok(result)
 }
 
+fn pending_creates(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str)->Result<bool,Failure> {
+    let _guard=ARCHIVE_LOCK.lock().unwrap_or_else(|p|p.into_inner());
+    let archive=open_session(paths,keys)?;
+    let version:i64=archive.connection.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if version==SCHEMA_VERSION {return Ok(false);}
+    archive.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE profile_ref=?1)",[profile],|r|r.get(0)).map_err(|e|classify(&e))
+}
+
 fn new_mutation() -> Result<String, Failure> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| "unavailable")?;
@@ -270,8 +281,7 @@ enum Check {
 }
 
 /// Import one verified online chart as an account-owned archive record.
-/// This isolated primitive is intentionally not called by the UI or a timer:
-/// lifecycle-safe presentation must be in place before automatic activation.
+/// Used by bounded foreground reconciliation after a verified snapshot.
 pub(crate) fn import_one<T:LifecycleTransport+SessionTransport>(
     paths:&ArchivePaths, keys:&dyn KeyStore, session:&VerifiedSession,
     snapshot:&VerifiedSnapshot, transport:&T, remote_id:&str, now:impl Fn()->Instant,
@@ -279,6 +289,7 @@ pub(crate) fn import_one<T:LifecycleTransport+SessionTransport>(
     if !valid_id(remote_id) {return Err("invalid_request");}
     let profile=session.profile_ref();
     if session.remaining_seconds(now())==0 || snapshot.profile_ref()!=profile || !session.scope().can_write() {return Err("authorization");}
+    if pending_creates(paths,keys,profile)? {return Err("pending_creates");}
     let remote=snapshot.remote_charts().map_err(|_|"unavailable")?.into_iter().find(|r|r.id==remote_id).ok_or("remote_missing")?;
     android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
     if let Some(link)=links(paths,keys,profile)?.into_iter().find(|link|link.remote==remote_id) {return Ok(link.id);}
@@ -297,6 +308,8 @@ pub(crate) fn import_one<T:LifecycleTransport+SessionTransport>(
     if version<=SYNC_SCHEMA_VERSION {tx.execute_batch(super::chart_archive_delete::DELETE_SCHEMA).map_err(|e|classify(&e))?;}
     if version<=DELETE_SCHEMA_VERSION {tx.execute_batch(super::chart_archive_update::UPDATE_SCHEMA).map_err(|e|classify(&e))?;}
     if version<=UPDATE_SCHEMA_VERSION {tx.execute_batch(OWNED_SCHEMA).map_err(|e|classify(&e))?;}
+    let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE profile_ref=?1)",[profile],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if pending {return Err("pending_creates");}
     let existing:Option<String>=tx.query_row("SELECT chart_id FROM chart_sync_create_links WHERE profile_ref=?1 AND remote_sync_id=?2",params![profile,remote_id],|r|r.get(0))
         .optional().map_err(|e|classify(&e))?;
     if let Some(existing)=existing {return if valid_id(&existing) {Ok(existing)} else {Err("archive_corrupt")};}
@@ -317,8 +330,7 @@ pub(crate) fn import_one<T:LifecycleTransport+SessionTransport>(
 /// Bounded, resumable import scan. A server rejection for one chart is
 /// reported and does not starve later charts; an uncertain result is retried
 /// from the previous cursor so a committed write can be discovered on replay.
-/// It remains disconnected from automatic foreground sync until account UI
-/// drafts are protected across session transitions.
+/// It is scheduled only in the explicitly enabled experimental Android path.
 pub(crate) fn import_pass<T:LifecycleTransport+SessionTransport>(
     paths:&ArchivePaths, keys:&dyn KeyStore, session:&VerifiedSession,
     snapshot:&VerifiedSnapshot, transport:&T, after:Option<&str>, now:impl Fn()->Instant,
@@ -326,22 +338,24 @@ pub(crate) fn import_pass<T:LifecycleTransport+SessionTransport>(
     if after.is_some_and(|id|!valid_id(id)) {return Err("invalid_request");}
     if session.remaining_seconds(now())==0 || snapshot.profile_ref()!=session.profile_ref() || !session.scope().can_write() {return Err("authorization");}
     let profile=session.profile_ref();
+    if pending_creates(paths,keys,profile)? {return Err("pending_creates");}
     let existing:HashSet<String>=links(paths,keys,profile)?.into_iter().map(|link|link.remote).collect();
     let mut remote=snapshot.remote_charts().map_err(|_|"unavailable")?;
     remote.sort_by(|a,b|a.id.cmp(&b.id));
-    let mut report=ImportReport{imported:vec![],issues:vec![],more:false,interrupted:false};
+    let mut report=ImportReport{imported:vec![],linked:vec![],issues:vec![],more:false,interrupted:false,interruption:None};
     let mut last=after.map(str::to_owned);let mut scanned=0usize;let mut attempted=0usize;
     for chart in remote {
         if after.is_some_and(|id|chart.id.as_str()<=id) {continue;}
         if scanned>=MAX_IMPORT_SCAN || (!existing.contains(&chart.id) && attempted>=MAX_NETWORK_CHECKS) {report.more=true;break;}
         scanned+=1;
-        if existing.contains(&chart.id) {last=Some(chart.id);continue;}
+        if existing.contains(&chart.id) {report.linked.push(chart.id.clone());last=Some(chart.id);continue;}
         attempted+=1;
         match import_one(paths,keys,session,snapshot,transport,&chart.id,&now) {
-            Ok(id)=>report.imported.push(id),
+            Ok(id)=>report.imported.push(ImportedChart{chart_id:id,remote_id:chart.id.clone()}),
             Err("unsupported")=>report.issues.push(ImportIssue{remote_id:chart.id.clone(),reason:"unsupported"}),
             Err("review_changed"|"remote_missing")=>report.issues.push(ImportIssue{remote_id:chart.id.clone(),reason:"changed"}),
-            Err("network"|"sync_unconfirmed"|"archive_full")=>{report.interrupted=true;break;},
+            Err("network"|"sync_unconfirmed")=>{report.interrupted=true;report.interruption=Some("retry");break;},
+            Err("archive_full")=>{report.interrupted=true;report.interruption=Some("archive_full");break;},
             Err(error)=>return Err(error),
         }
         last=Some(chart.id);
@@ -1067,6 +1081,46 @@ mod tests {
             )
             .unwrap();
         persist(&f.paths, &f.keys, &archive.connection).unwrap();
+    }
+    fn add_pending_create(f:&Fixture,profile:&str) {
+        let mut extra=chart();extra.id="88888888-8888-4888-8888-888888888888".into();extra.name="Pending".into();
+        let save=ArchiveRequestV1{protocol_version:1,operation:"save".into(),chart:Some(extra.clone()),id:None};
+        assert_eq!(handle(&f.paths,&f.keys,&save,2).status,"ok");
+        let _guard=ARCHIVE_LOCK.lock().unwrap();let archive=open_session(&f.paths,&f.keys).unwrap();
+        archive.connection.execute("INSERT INTO chart_sync_create_outbox VALUES(?1,?2,'99999999-9999-4999-8999-999999999999','{}')",params![extra.id,profile]).unwrap();
+        persist(&f.paths,&f.keys,&archive.connection).unwrap();
+    }
+    #[test]
+    fn imports_wait_for_unconfirmed_creates_for_the_same_profile() {
+        let f=Fixture::new();let server=server(0);let now=Instant::now();let session=session(&server,now);
+        add_pending_create(&f,PROFILE);
+        let remote_id="77777777-7777-4777-8777-777777777777";let mut item=remote();item["syncId"]=remote_id.into();let snap=snapshot(PROFILE,vec![item]);
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now),Err("pending_creates")));
+        assert!(matches!(import_pass(&f.paths,&f.keys,&session,&snap,&server,None,||now),Err("pending_creates")));
+        assert!(server.calls.borrow().is_empty());assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);
+        {
+            let _guard=ARCHIVE_LOCK.lock().unwrap();let archive=open_session(&f.paths,&f.keys).unwrap();
+            archive.connection.execute("UPDATE chart_sync_create_outbox SET profile_ref=?1",[OTHER]).unwrap();persist(&f.paths,&f.keys,&archive.connection).unwrap();
+        }
+        assert!(import_one(&f.paths,&f.keys,&session,&snap,&server,remote_id,||now).is_ok());
+    }
+    #[test]
+    fn import_rechecks_pending_creates_after_server_preparation() {
+        struct Racing<'a> {base:&'a Server,fixture:&'a Fixture,fired:Cell<bool>}
+        impl SessionTransport for Racing<'_> {
+            fn get_session(&self,a:&str,b:&str,c:Duration,d:usize)->Result<SessionResponse,()> {self.base.get_session(a,b,c,d)}
+        }
+        impl LifecycleTransport for Racing<'_> {
+            fn post_lifecycle(&self,a:&str,b:&str,c:&str,d:Duration,e:usize)->Result<LifecycleResponse,()> {
+                if !self.fired.replace(true) {add_pending_create(self.fixture,PROFILE);}
+                self.base.post_lifecycle(a,b,c,d,e)
+            }
+        }
+        let f=Fixture::new();let base=server(0);let racing=Racing{base:&base,fixture:&f,fired:Cell::new(false)};let now=Instant::now();
+        let session=android_connected_session::verify(&racing,UnverifiedGrant::synthetic(TokenScope::ReadAndChartWrite,now+Duration::from_secs(60)),||now).ok().unwrap();
+        let id="77777777-7777-4777-8777-777777777777";let mut item=remote();item["syncId"]=id.into();let snap=snapshot(PROFILE,vec![item]);
+        assert!(matches!(import_one(&f.paths,&f.keys,&session,&snap,&racing,id,||now),Err("pending_creates")));
+        assert_eq!(links(&f.paths,&f.keys,PROFILE).unwrap().len(),1);assert!(pending_creates(&f.paths,&f.keys,PROFILE).unwrap());
     }
     #[test]
     fn import_is_profile_scoped_durable_idempotent_and_atomic_on_write_failure() {

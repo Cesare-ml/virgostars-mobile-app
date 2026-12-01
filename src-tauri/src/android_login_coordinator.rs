@@ -540,11 +540,12 @@ impl LoginCoordinator {
     #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn import_cached_snapshot<T:crate::chart_archive::chart_archive_delete::LifecycleTransport+SessionTransport>(
         &self,paths:&crate::chart_archive::ArchivePaths,archive_keys:&dyn KeyStore,cache:&SnapshotCache,cache_keys:&dyn KeyStore,
-        transport:&T,now:impl Fn()->Instant)->Result<crate::chart_archive::chart_archive_inbound::ImportReport,&'static str> {
+        transport:&T,binding:&str,now:impl Fn()->Instant)->Result<crate::chart_archive::chart_archive_inbound::ImportReport,&'static str> {
         // Keep account changes serialized through snapshot read and archive commit.
-        // This method is not exposed to the UI or scheduled automatically yet.
+        // The caller schedules only bounded foreground passes.
         let state=self.state.lock().map_err(|_|"unavailable")?;
         let State::Connected(session)=&*state else{return Err("authorization");};
+        if binding!=draft_session_binding(session) {return Err("authorization");}
         android_connected_session::revalidate(transport,session,&now).map_err(|_|"authorization")?;
         let (_,snapshot)=cache.prepare(session,cache_keys,now()).map_err(|_|"unavailable")?;
         let snapshot=snapshot.ok_or("unavailable")?;
@@ -906,19 +907,23 @@ mod tests {
         let first=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
         let (baseline,_)=cache.prepare(&first,&cache_keys,now).unwrap();cache.commit(&first,&cache_keys,baseline,snapshot(PROFILE,&ids),||now).unwrap();
         let coordinator=LoginCoordinator::new_persistent(CONSENT,REDIRECT);
+        let first_binding=draft_session_binding(&first);
         *coordinator.state.lock().unwrap()=State::Connected(Arc::new(first));
-        let first_report=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,||now).unwrap();
+        let first_report=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,&first_binding,||now).unwrap();
         let first_json=serde_json::to_value(first_report).unwrap();assert_eq!(first_json["imported"].as_array().unwrap().len(),3);assert_eq!(first_json["more"],true);
         server.profile.set(OTHER);
         let second=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
         let (baseline,_)=cache.prepare(&second,&cache_keys,now).unwrap();cache.commit(&second,&cache_keys,baseline,snapshot(OTHER,&ids[..1]),||now).unwrap();
+        let second_binding=draft_session_binding(&second);
         *coordinator.state.lock().unwrap()=State::Connected(Arc::new(second));
-        let other_report=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,||now).unwrap();
+        assert!(matches!(coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,&first_binding,||now),Err("authorization")));
+        let other_report=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,&second_binding,||now).unwrap();
         assert_eq!(serde_json::to_value(other_report).unwrap()["imported"].as_array().unwrap().len(),1);
         server.profile.set(PROFILE);
         let restored=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
+        let restored_binding=draft_session_binding(&restored);
         *coordinator.state.lock().unwrap()=State::Connected(Arc::new(restored));
-        let last=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,||now).unwrap();
+        let last=coordinator.import_cached_snapshot(&paths,&archive_keys,&cache,&cache_keys,&server,&restored_binding,||now).unwrap();
         assert_eq!(serde_json::to_value(last).unwrap()["imported"].as_array().unwrap().len(),1);
     }
 
