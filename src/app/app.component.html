@@ -33,7 +33,10 @@
   <main id="main-content">
     @if (tab() === 'chart') {
       @if (skyReturnError()) { <p role="alert">{{ locale() === 'it' ? 'Cielo attuale non disponibile.' : 'Current sky unavailable.' }}</p> }
+      @if (accountFormStatus() === 'loading') { <p role="status">{{ locale() === 'it' ? 'Preparazione bozza cifrata…' : 'Preparing encrypted draft…' }}</p> }
+      @if (accountFormStatus() === 'blocked' || accountFormStatus() === 'unavailable') { <p role="alert">{{ locale() === 'it' ? 'Bozza non confermata: apri l’archivio per verificare.' : 'Draft unconfirmed: open the library to check.' }}</p> }
       <section class="section-head chart-heading"><h1>{{ chartHeading() }}</h1>@if (chartResult()?.kind === 'ready') { <p>{{ chartMetadata() }}</p> }</section>
+      @if (canCreateAccountForm() && chartResult()?.kind === 'ready') { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy() || calculating() || overlayBusy()" (click)="openNewChart(true)">{{ locale() === 'it' ? 'Crea bozza per copia locale' : 'Create draft for local copy' }}</button> }
       @if (runtime() === 'ios' && chartResult()?.kind === 'ready' && !chartIsSky()) { <p role="status">{{ locale() === 'it' ? 'Tema temporaneo: non è salvato sul dispositivo.' : 'Temporary chart: it is not saved on the device.' }}</p> }
       @if (startupBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo in corso…' : 'Calculating…' }}</p> }
       @if (chartResult()?.kind === 'ready') {
@@ -352,8 +355,17 @@
       }
     } @else if (tab() === 'new-chart') {
       <section class="section-head"><h1>{{ locale() === 'it' ? 'Nuovo tema' : 'New chart' }}</h1></section>
-      <form class="settings-card chart-form" (focusin)="pauseLiveSky()" (input)="pauseLiveSky()" (change)="pauseLiveSky()" (submit)="$event.preventDefault(); calculate()">
-        <fieldset [disabled]="calculating() || overlayBusy()">
+      <form class="settings-card chart-form" (focusin)="pauseLiveSky()" (input)="pauseLiveSky(); queueAccountForm()" (change)="pauseLiveSky(); queueAccountForm()" (submit)="$event.preventDefault(); calculate()">
+        <fieldset [disabled]="calculating() || overlayBusy() || (isAccountForm() && accountBusy())">
+        @if (isAccountForm()) {
+          <p role="status">{{ accountFormStatus() === 'saving' ? (locale() === 'it' ? 'Salvataggio bozza cifrata…' : 'Saving encrypted draft…') : accountFormStatus() === 'blocked' ? (locale() === 'it' ? 'Salvataggio non confermato.' : 'Save unconfirmed.') : (locale() === 'it' ? 'La bozza è conservata per questo account. Salva creerà un tema locale sul dispositivo.' : 'The draft is retained for this account. Save creates a device-local chart.') }}</p>
+          @if (accountFormStatus() === 'blocked') {
+            <p role="alert">{{ locale() === 'it' ? 'Ultime modifiche non confermate. Mantieni aperto il modulo o abbandonale esplicitamente; la precedente bozza conservata non viene eliminata.' : 'The latest changes are unconfirmed. Keep the form open or explicitly abandon them; the previous saved draft is retained.' }}</p>
+            <button class="secondary" type="button" [disabled]="accountBusy() || accountState() !== 'connected'" (click)="retryAccountForm()">{{ locale() === 'it' ? 'Riprova salvataggio' : 'Retry saving' }}</button>
+            @if (pendingAbandonForm()) { <button class="secondary" type="button" (click)="abandonUnconfirmedForm()">{{ locale() === 'it' ? 'Conferma abbandono modifiche' : 'Confirm abandoning changes' }}</button><button class="secondary" type="button" (click)="pendingAbandonForm.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
+            @else { <button class="secondary" type="button" (click)="pendingAbandonForm.set(true)">{{ locale() === 'it' ? 'Abbandona modifiche non confermate' : 'Abandon unconfirmed changes' }}</button> }
+          }
+        }
         <label>{{ locale() === 'it' ? 'Nome del tema' : 'Chart name' }} <input type="text" maxlength="80" [value]="chartInputName" (input)="chartInputName = $any($event.target).value"></label>
         <label>{{ locale() === 'it' ? 'Cerca luogo (facoltativo)' : 'Search place (optional)' }} <input type="search" autocomplete="off" maxlength="80" [placeholder]="locale() === 'it' ? 'Nome, paese (es. Roma, Italia)' : 'Name, country (e.g. Rome, Italy)'" [value]="placeQuery()" (input)="searchPlace($any($event.target).value)"></label>
         @if (placeState() === 'loading') { <p role="status">{{ locale() === 'it' ? 'Preparazione del catalogo e ricerca in corso…' : 'Preparing catalog and searching…' }}</p> }
@@ -370,7 +382,7 @@
         @if (archiveNotice() === 'saved') { <p role="status">{{ locale() === 'it' ? 'Dati salvati nell’archivio.' : 'Inputs saved to the archive.' }}</p> }
         @if (runtime() === 'ios') { <p role="status">{{ locale() === 'it' ? 'Il tema sarà temporaneo: l’archivio iPhone non è ancora disponibile.' : 'The chart will be temporary: the iPhone archive is not yet available.' }}</p> }
         @else if (archiveState(); as archive) { @if (archive.kind !== 'ready') { <p role="alert">{{ archiveMessage(archive.kind) }}</p> @if (archive.kind === 'outcome_unknown') { <button class="secondary" type="button" [disabled]="archiveBusy()" (click)="refreshArchive()">{{ locale() === 'it' ? 'Ricarica archivio' : 'Reload archive' }}</button> } } }
-        <button class="primary" type="submit" [disabled]="calculating() || archiveBusy() || !runtime()">{{ calculating() ? '…' : runtime() === 'ios' ? (locale() === 'it' ? 'Calcola tema' : 'Calculate chart') : (locale() === 'it' ? 'Salva' : 'Save') }}</button>
+        <button class="primary" type="submit" [disabled]="calculating() || archiveBusy() || accountBusy() || (isAccountForm() && accountFormStatus() === 'blocked') || !runtime()">{{ calculating() ? '…' : runtime() === 'ios' ? (locale() === 'it' ? 'Calcola tema' : 'Calculate chart') : isAccountForm() ? (locale() === 'it' ? 'Salva tema locale' : 'Save local chart') : (locale() === 'it' ? 'Salva' : 'Save') }}</button>
         @if (newChartError(); as error) { <p role="alert">{{ error === 'out_of_range' ? (locale() === 'it' ? 'Data non coperta dalle effemeridi.' : 'Date outside ephemeris coverage.') : error === 'provider_unavailable' ? (locale() === 'it' ? 'Effemeridi non disponibili.' : 'Ephemeris data unavailable.') : (locale() === 'it' ? 'Impossibile calcolare il tema. Controlla i dati.' : 'Unable to calculate the chart. Check the inputs.') }}</p> }
         <button class="secondary" type="button" (click)="cancelNewChart()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
         </fieldset>
@@ -381,6 +393,11 @@
         <section class="settings-card session-list" aria-labelledby="account-title">
           <h2 id="account-title">{{ locale() === 'it' ? 'Account VirgoStars' : 'VirgoStars account' }}</h2>
           @if (accountError(); as error) { <p role="alert">{{ accountErrorMessage(error) }}</p> }
+          @if (accountState() !== 'connected' && accountFormStatus() === 'blocked' && hasFormQueue()) {
+            <p role="alert">{{ locale() === 'it' ? 'Le ultime modifiche alla bozza non sono state confermate.' : 'The latest draft changes were not confirmed.' }}</p>
+            @if (pendingAbandonForm()) { <button class="secondary" type="button" (click)="abandonUnconfirmedForm()">{{ locale() === 'it' ? 'Conferma abbandono modifiche' : 'Confirm abandoning changes' }}</button><button class="secondary" type="button" (click)="pendingAbandonForm.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
+            @else { <button class="secondary" type="button" (click)="pendingAbandonForm.set(true)">{{ locale() === 'it' ? 'Abbandona modifiche non confermate' : 'Abandon unconfirmed changes' }}</button> }
+          }
           @if (accountState() === 'idle') {
             <p>{{ locale() === 'it' ? 'Collega il tuo account per vedere i temi salvati online.' : 'Connect your account to see your online charts.' }}</p>
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('begin')">{{ locale() === 'it' ? 'Collega account' : 'Connect account' }}</button>
@@ -397,6 +414,21 @@
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('close')">{{ locale() === 'it' ? 'Completa disconnessione' : 'Complete disconnect' }}</button>
           } @else {
             <p>{{ accountCanCreate() ? (locale() === 'it' ? 'Puoi inviare i temi locali all’account.' : 'You can send local charts to the account.') : (locale() === 'it' ? 'I temi dell’account sono mostrati in sola lettura.' : 'Account charts are shown read-only.') }}</p>
+            @if (accountSavedForm(); as form) {
+              <p>{{ locale() === 'it' ? 'Bozza cifrata disponibile' : 'Encrypted draft available' }}: {{ form.draft?.name || (locale() === 'it' ? 'senza nome' : 'untitled') }}</p>
+              <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="resumeAccountForm()">{{ locale() === 'it' ? 'Riprendi bozza' : 'Resume draft' }}</button>
+              @if (pendingDiscardForm()) { <button class="secondary" type="button" [disabled]="accountBusy()" (click)="discardAccountForm()">{{ locale() === 'it' ? 'Conferma eliminazione bozza' : 'Confirm draft deletion' }}</button><button class="secondary" type="button" (click)="pendingDiscardForm.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
+              @else { <button class="secondary" type="button" [disabled]="accountBusy()" (click)="pendingDiscardForm.set(true)">{{ locale() === 'it' ? 'Elimina bozza' : 'Delete draft' }}</button> }
+            }
+            @if (accountFormStatus() === 'blocked') {
+              <p role="alert">{{ locale() === 'it' ? 'Ultime modifiche alla bozza non confermate.' : 'The latest draft changes are unconfirmed.' }}</p>
+              @if (hasFormQueue()) {
+                <button class="secondary" type="button" [disabled]="accountBusy()" (click)="retryAccountForm()">{{ locale() === 'it' ? 'Riprova salvataggio' : 'Retry saving' }}</button>
+                @if (pendingAbandonForm()) { <button class="secondary" type="button" (click)="abandonUnconfirmedForm()">{{ locale() === 'it' ? 'Conferma abbandono modifiche' : 'Confirm abandoning changes' }}</button><button class="secondary" type="button" (click)="pendingAbandonForm.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
+                @else { <button class="secondary" type="button" (click)="pendingAbandonForm.set(true)">{{ locale() === 'it' ? 'Abbandona modifiche non confermate' : 'Abandon unconfirmed changes' }}</button> }
+              } @else { <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('status')">{{ locale() === 'it' ? 'Ricarica bozza' : 'Reload draft' }}</button> }
+            }
+            @if (accountFormStatus() === 'unavailable') { <p role="alert">{{ locale() === 'it' ? 'Impossibile verificare la bozza cifrata.' : 'Unable to verify the encrypted draft.' }}</p> }
             <button class="secondary" type="button" [disabled]="accountBusy()" (click)="accountAction('sync')">{{ accountBusy() ? '…' : (locale() === 'it' ? 'Aggiorna temi' : 'Refresh charts') }}</button>
             <button class="secondary" type="button" (click)="accountAction('close')">{{ locale() === 'it' ? 'Chiudi sessione su questo dispositivo' : 'Close session on this device' }}</button>
             @if (accountChartError(); as error) { <p role="alert">{{ accountChartErrorMessage(error) }}</p> }

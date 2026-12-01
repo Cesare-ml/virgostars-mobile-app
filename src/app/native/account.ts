@@ -7,6 +7,7 @@ import {requestAccountReconcile,type ReconcileResult} from './account-reconcile-
 import {requestAccountInbound,type InboundResult} from './account-inbound-contract';
 import {requestConflictView,requestAcceptRemote,requestMergeConflict,requestKeepMissing,type ConflictViewResult,type AcceptRemoteStatus,type MergeConflictRequest,type MergeConflictStatus,type KeepMissingStatus} from './account-conflict-contract';
 import {validChartRecord} from './chart-archive-contract';
+import {requestAccountFormDraft,type AccountFormDraft,type AccountFormDraftResult} from './account-form-draft-contract';
 
 export function accountOperation(operation:AccountOperation):Promise<AccountResult> {
   return requestAccount({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},operation);
@@ -38,4 +39,10 @@ export function accountMergeConflict(request:MergeConflictRequest):Promise<Merge
 }
 export function accountKeepMissing(chartId:string,remoteId:string):Promise<KeepMissingStatus> {
   return requestKeepMissing({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},chartId,remoteId);
+}
+export function accountFormDraftRead():Promise<AccountFormDraftResult> {
+  return requestAccountFormDraft({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},{operation:'read'});
+}
+export function accountFormDraftCommit(expected:number,draft:AccountFormDraft|null,binding:string):Promise<AccountFormDraftResult> {
+  return requestAccountFormDraft({isNative:isTauri,invoke:(name,args)=>invoke<unknown>(name,args as Record<string,unknown>)},{operation:'commit',binding,expected,draft});
 }
