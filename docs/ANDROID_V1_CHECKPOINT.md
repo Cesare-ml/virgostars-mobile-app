@@ -30,10 +30,18 @@ its package is `it.virgostars.mobile`, minimum Android API 24. APK signature
 verification and package inspection passed; SHA-256:
 `17f8b95e708720ded78b0a807ea927c16ba343ddada3583edeae31da15ae2d23`.
 This is a debuggable, debug-signed private test artifact, not a release build.
-No device was connected and installation or runtime behavior was not verified
-in this session. DE441 and other optional data remain separately supplied.
+On 1 December this APK was installed as an update on a connected Pixel 8 Pro
+(Android API 37), without clearing the app data. Android accepted its existing
+signature; the app process started and the maintainer confirmed the screen
+opened. This is a startup smoke test, not a login, synchronization, data
+migration or calculation test. DE441 and other optional data remain separately supplied.
 An online check for the debug certificate's public App Link association returned
 a non-JSON content type; account sign-in and sync are not ready for live testing.
+The device also reported the domain association as unverified. The backend and
+web association candidates have since been merged in the shared repository,
+but had not been deployed when checked. A production database preflight passed
+in read-only mode; the installed backend differs from the candidate and still
+needs a compatible staged rollout and authenticated end-to-end testing.
 The APK is a local artifact and is not included in the repository.
 
 ## Implemented in this working tree
@@ -429,9 +437,10 @@ unsaved edits. A save also uses the chart version captured when it was opened,
 so a newer archive version cannot silently become the baseline of an old edit.
 
 Synthetic native tests exercise these paths without a real server; Android
-ARM64 compilation does not establish a device test. The current app endpoints
-are fixed to the public VirgoStars service while Android server writes remain
-staging-only, so this code cannot yet create charts against the public backend.
+ARM64 compilation and the startup smoke do not establish an account device test.
+The current app endpoints are fixed to the public VirgoStars service. The
+shared backend contains a separately gated beta candidate, but it has not been
+deployed, so this code cannot yet create charts against the public backend.
 Before release, provide a reachable verified test environment and App Link,
 validate the native civil-time boundary, implement recovery for rejected
 operations and test interruption and account switching on devices. Automatic
