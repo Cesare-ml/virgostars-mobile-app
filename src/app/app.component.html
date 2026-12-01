@@ -546,7 +546,11 @@
                 }
                 @if (accountCanManage() && accountState() === 'connected') {
                   @if (hasAccountConflict(chart.id, 'delete')) {
-                    <button class="secondary" type="button" [disabled]="accountBusy()" (click)="keepAccountDeleteConflict(chart.id)">{{ locale() === 'it' ? 'Conserva tema locale' : 'Keep local chart' }}</button>
+                    @if (pendingKeepDelete() === chart.id) {
+                      <p>{{ locale() === 'it' ? 'La copia resterà su questo dispositivo e non sarà più sincronizzata. Questa scelta non modifica il tema online. Confermi?' : 'The copy will stay on this device and will no longer sync. This choice does not change the online chart. Confirm?' }}</p>
+                      <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="keepAccountDeleteConflict(chart.id)">{{ locale() === 'it' ? 'Conferma copia locale' : 'Confirm local copy' }}</button>
+                      <button class="secondary" type="button" (click)="pendingKeepDelete.set(null)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
+                    } @else { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="pendingKeepDelete.set(chart.id)">{{ locale() === 'it' ? 'Conserva come copia locale' : 'Keep as local copy' }}</button> }
                   } @else if (pendingAccountDelete() === chart.id) {
                     <p>{{ locale() === 'it' ? 'L’eliminazione riguarda l’intero tema online, inclusi eventuali dati non visualizzati qui.' : 'Deletion removes the entire online chart, including data not shown here.' }}</p>
                     <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy()" (click)="deleteAccountChart(chart)">{{ locale() === 'it' ? 'Conferma eliminazione online e locale' : 'Confirm online and local deletion' }}</button>

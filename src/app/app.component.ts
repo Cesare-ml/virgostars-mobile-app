@@ -147,6 +147,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly conflictTimeChoice=signal<ConflictChoice>('local');
   readonly conflictPlaceChoice=signal<ConflictChoice>('local');
   readonly pendingAccountDelete=signal<string|null>(null);
+  readonly pendingKeepDelete=signal<string|null>(null);
   readonly accountDeleteNotice=signal('');
   readonly accountError=signal<AccountFailure|null>(null);
   readonly accountCharts=signal<readonly AccountChart[]>([]);
@@ -196,7 +197,7 @@ export class AppComponent implements OnInit, OnDestroy {
       queue.close();this.formDraftQueue=null;this.formDraftSource=null;
     }
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
-    if(operation==='begin' || operation==='resume' || operation==='close') {this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);}
+    if(operation==='begin' || operation==='resume' || operation==='close') {this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.pendingKeepDelete.set(null);}
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') {this.clearOwnedArchiveView();this.clearAccountView();}
     if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);this.accountImportNotice.set('');this.accountImportIssues.set([]);}
@@ -359,13 +360,15 @@ export class AppComponent implements OnInit, OnDestroy {
     } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
   }
   async keepAccountDeleteConflict(id:string):Promise<void> {
-    if(this.accountBusy() || !this.hasAccountConflict(id,'delete') || !this.accountCanManage()) return;
+    if(this.accountBusy() || this.archiveBusy() || document.hidden || this.accountState()!=='connected' || this.pendingKeepDelete()!==id || !this.hasAccountConflict(id,'delete') || !this.accountCanManage()) return;
     const epoch=++this.accountEpoch;this.accountBusy.set(true);
     try {
       const result=await accountDelete({operation:'keep',chart_id:id});
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result==='kept') {this.setAccountConflict(id,'delete',false);this.pendingAccountDelete.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
-        this.accountDeleteNotice.set(this.locale()==='it'?'Tema locale conservato. Aggiorna i temi online per confrontare le versioni.':'Local chart retained. Refresh online charts to compare the versions.');}
+      if(result==='kept') {this.setAccountConflict(id,'delete',false);this.pendingKeepDelete.set(null);this.pendingAccountDelete.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+        this.accountInboundConflicts.update(items=>items.filter(item=>item.chartId!==id));await this.refreshArchive();
+        this.accountDeleteNotice.set(this.locale()==='it'?'Copia locale separata conservata; nessuna modifica inviata online.':'A separate local copy was retained; no online change was sent.');}
+      else if(result==='sync_unconfirmed') {await this.refreshArchive();this.accountDeleteNotice.set(this.locale()==='it'?'Esito non confermato: verifica la copia nell’archivio.':'Outcome unconfirmed: check the copy in the library.');}
       else this.accountDeleteNotice.set(this.locale()==='it'?'Impossibile conservare la scelta. Riprova.':'Unable to retain the choice. Retry.');
     } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
   }
@@ -1253,7 +1256,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private liveSkyGeneration = 0;
   private destroyed = false;
   private readonly onVisibilityChange = (): void => {
-    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.suspendAccountForm();this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.accountImportNotice.set('');this.accountImportIssues.set([]);this.clearOwnedArchiveView();this.clearAccountView();}
+    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.suspendAccountForm();this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.pendingKeepDelete.set(null);this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.accountImportNotice.set('');this.accountImportIssues.set([]);this.clearOwnedArchiveView();this.clearAccountView();}
     else {if(this.accountState()==='pending' || this.accountState()==='connected' || this.accountState()==='resume_available') void this.accountAction('status');void this.refreshMoment();}
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);
