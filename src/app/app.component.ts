@@ -1894,12 +1894,18 @@ export class AppComponent implements OnInit, OnDestroy {
   async navigate(tab: Tab): Promise<void> {
     if(this.ephemerisBusy()) return;
     if(this.tab()==='new-chart' && (this.calculating() || this.archiveBusy())) return;
+    if(tab===this.tab()) {
+      if(tab==='chart' && !this.chartResult() && !this.startupBusy()) void this.initializeStartup();
+      return;
+    }
     ++this.startupGeneration;
+    this.startupBusy.set(false);
     this.stopSkyHold();
     this.pendingArchiveUpdate.set(false);this.electiveOpen.set(false);
     if(this.tab()==='new-chart' && tab!=='new-chart' && !await this.cancelNewChart()) return;
     if (tab !== 'chart') this.pauseLiveSky();
     this.tab.set(tab);
+    if(tab==='chart' && !this.chartResult()) void this.initializeStartup();
     if(tab === 'settings') this.settingsPage.set(null);
     if(tab === 'archive' || tab === 'settings') { this.pendingArchiveDelete.set(null); void this.refreshArchive(); }
   }
@@ -1951,12 +1957,14 @@ export class AppComponent implements OnInit, OnDestroy {
       if(!current()) return;
       if(result.kind!=='ready') {this.chartResult.set(result);return;}
       this.restoreSessionChart({id:0,name:chosen?.name ?? '',utcIso,place,result,house:null},true);
+      if(this.chartResult()!==result) {this.chartResult.set({kind:'calculation_failed'});return;}
       this.chartIsSky.set(!chosen);this.chartPanel.set('chart');
-      if(!chosen) {this.skyPlace={...place};this.toggleLiveSky();}
+      if(!chosen) {this.skyPlace={...place};this.toggleLiveSky(true);}
       if(preference.mode==='natal-transits' && chosen) {
         this.activeArchiveId.set(chosen.id);this.activeArchiveBaseline=archiveRecord(chosen);this.sessionName=chosen.name;
       }
-    } finally {this.startupBusy.set(false);}
+    } catch {if(current()) this.chartResult.set({kind:'calculation_failed'});}
+    finally {if(ticket===this.startupGeneration) this.startupBusy.set(false);}
   }
 
   async openCurrentSky():Promise<void> {
@@ -1973,11 +1981,11 @@ export class AppComponent implements OnInit, OnDestroy {
       this.calculating.set(false);
       this.restoreSessionChart({id:0,name:'',utcIso,place,result,house:null},true);
       this.chartIsSky.set(true);this.chartPanel.set('chart');
-      this.toggleLiveSky();
+      this.toggleLiveSky(true);
     } finally {this.calculating.set(false);}
   }
 
-  toggleLiveSky(): void {
+  toggleLiveSky(alreadyCurrent=false): void {
     if (this.liveSky()) { this.pauseLiveSky(); return; }
     if (this.destroyed || document.hidden || this.ephemerisBusy() || this.liveSkyBusy() || this.calculating() || this.overlayBusy() ||
         !this.chartPlace || this.chartResult()?.kind !== 'ready' || this.tab() !== 'chart') return;
@@ -1987,7 +1995,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.liveSky.set(true);
     const generation = ++this.liveSkyGeneration;
     this.liveSkyTimer = setInterval(() => { void this.refreshLiveSky(generation); }, 33_000);
-    void this.refreshLiveSky(generation);
+    if(!alreadyCurrent) void this.refreshLiveSky(generation);
   }
   pauseLiveSky(): void {
     if (!this.liveSky() && this.liveSkyTimer === undefined) return;
@@ -2076,7 +2084,6 @@ export class AppComponent implements OnInit, OnDestroy {
     window.addEventListener('popstate',this.onNavigationPop);
     this.navigationReady.set(true);
     void this.accountAction('status');
-    void this.refreshEphemeris();
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('online',this.onAccountOnline);
     void this.initializeDisplayPreferences();

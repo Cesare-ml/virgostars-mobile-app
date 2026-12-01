@@ -38,7 +38,7 @@
       <section class="section-head chart-heading"><h1>{{ chartHeading() }}</h1>@if (chartResult()?.kind === 'ready') { <p>{{ chartMetadata() }}</p> }</section>
       @if (canCreateAccountForm() && chartResult()?.kind === 'ready') { <button class="secondary" type="button" [disabled]="accountBusy() || archiveBusy() || calculating() || overlayBusy()" (click)="openNewChart(true)">{{ locale() === 'it' ? 'Crea bozza per copia locale' : 'Create draft for local copy' }}</button> }
       @if (runtime() === 'ios' && chartResult()?.kind === 'ready' && !chartIsSky()) { <p role="status">{{ locale() === 'it' ? 'Tema temporaneo: non è salvato sul dispositivo.' : 'Temporary chart: it is not saved on the device.' }}</p> }
-      @if (startupBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo in corso…' : 'Calculating…' }}</p> }
+      @if (startupBusy() || !preferencesReady()) { <p role="status">{{ locale() === 'it' ? 'Calcolo in corso…' : 'Calculating…' }}</p> }
       @if (chartResult()?.kind === 'ready') {
         <nav class="chart-menu" [attr.aria-label]="locale() === 'it' ? 'Sezioni della carta' : 'Chart sections'">
           @for (item of [{id:'chart',it:'Grafico',en:'Chart'},{id:'latitude',it:'Latitudini',en:'Latitudes'},{id:'planets',it:'Pianeti',en:'Planets'},{id:'aspects',it:'Aspetti',en:'Aspects'},{id:'elements',it:'Elementi',en:'Elements'},{id:'kleroi',it:'Kleros',en:'Lots'},{id:'dodecatemoria',it:'Dodecatemori',en:'Dodecatemoria'},{id:'tools',it:'Strumenti',en:'Tools'}]; track item.id) {
