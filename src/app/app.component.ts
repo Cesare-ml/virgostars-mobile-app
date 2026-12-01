@@ -1027,7 +1027,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const location=place ? place.label || `${place.latitude}°, ${place.longitude}°` : '';
     return [time,location].filter(Boolean).join(' · ');
   });
-  readonly navigationTime = computed(()=>{this.chartResult();return chartHeaderTime(this.chartUtc(),this.chartPlace?.zone ?? '');});
+  readonly navigationTime = computed(()=>{this.chartResult();return chartHeaderTime(this.navigationUtc(),this.chartPlace?.zone ?? '');});
+  private navigationUtc():string {return this.mode()==='transits' ? this.overlay()?.utcIso ?? '' : this.chartUtc();}
   readonly elementGroups = computed(()=>{const result=this.chartResult();return result?.kind==='ready' ? chartElements(result.chart) : [];});
   readonly showDodecatemoria = signal(false);
   readonly showWheelDodecatemoria = signal(false);
@@ -1308,7 +1309,9 @@ export class AppComponent implements OnInit, OnDestroy {
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);
   private readonly navigationBase = signal<NavigationBase | null>(null);
+  private readonly transitBase = signal<(OverlayChart & {name:string;sessionId:number|null}) | null>(null);
   readonly canRestoreNavigation = computed(() => {
+    if(this.mode()==='transits') {const initial=this.transitBase(),current=this.overlay();return !!initial && !!current && initial.utcIso!==current.utcIso;}
     const base = this.navigationBase();
     const place = this.chartPlace;
     return !!base && !!place && this.chartResult()?.kind === 'ready' && (this.chartUtc() !== base.utcIso ||
@@ -1565,11 +1568,12 @@ export class AppComponent implements OnInit, OnDestroy {
     this.navigationCalculationError.set(false);
     const amount = requestedAmount;
     if (!Number.isInteger(amount) || amount < 1 || amount > 30) { this.navigationError.set(true); return; }
-    const next = skyStepTarget(this.chartUtc(), place.zone, unit, amount * direction);
+    const baseUtc=this.navigationUtc();
+    const next = skyStepTarget(baseUtc, place.zone, unit, amount * direction);
     if (next.kind === 'invalid') { this.navigationError.set(true); return; }
     this.navigationError.set(false);
     if (next.kind !== 'ready') {
-      this.pendingSkyStep.set({kind:next.kind, civil:next.civil, baseUtc:this.chartUtc(), zone:place.zone});
+      this.pendingSkyStep.set({kind:next.kind, civil:next.civil, baseUtc, zone:place.zone});
       return;
     }
     await this.applySkyTime(next.value);
@@ -1602,6 +1606,20 @@ export class AppComponent implements OnInit, OnDestroy {
   private async applySkyTime(value: CivilTime): Promise<void> {
     const place = this.chartPlace;
     if (!place || this.calculating() || this.overlayBusy() || this.chartResult()?.kind !== 'ready') return;
+    if(this.mode()==='transits') {
+      const current=this.overlay(),active=this.chartResult(),generation=this.startupGeneration;
+      if(!current) return;
+      const resolved=civilTimeToUtc(value.civil,place.zone,value.occurrence);
+      if(resolved.kind!=='ready') {this.navigationCalculationError.set(true);return;}
+      this.overlayBusy.set(true);this.navigationCalculationError.set(false);this.pendingSkyStep.set(null);
+      try {
+        const result=await calculateChart({utcIso:resolved.utcIso,latMicro:Math.round(Number(place.latitude)*1e6),lngMicro:Math.round(Number(place.longitude)*1e6)});
+        if(this.destroyed || generation!==this.startupGeneration || this.chartResult()!==active || this.overlay()!==current || this.mode()!=='transits' || this.tab()!=='chart') return;
+        if(result.kind!=='ready') {this.navigationCalculationError.set(true);return;}
+        this.overlay.set({...current,chart:result.chart,provider:result.provider,utcIso:resolved.utcIso,sessionId:null});
+      } finally {this.overlayBusy.set(false);}
+      return;
+    }
     this.setSkyTime(value, place);
     await this.calculate(true);
   }
@@ -1676,6 +1694,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   restoreNavigation(): void {
     this.pauseLiveSky();
+    if(this.mode()==='transits') {
+      const initial=this.transitBase();
+      if(!this.ephemerisBusy() && !this.overlayBusy() && initial && this.canRestoreNavigation()) {
+        this.overlay.set(initial);this.pendingSkyStep.set(null);this.navigationError.set(false);this.navigationCalculationError.set(false);
+      }
+      return;
+    }
     const base = this.navigationBase();
     if (this.ephemerisBusy() || !base || !this.canRestoreNavigation() || this.calculating() || this.overlayBusy()) return;
     const local = instantToCivilExact(Date.parse(base.utcIso), base.place.zone);
@@ -1697,7 +1722,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   async resolveSkyStep(occurrence: 'earlier' | 'later'): Promise<void> {
     const pending = this.pendingSkyStep();
-    if (!pending || pending.kind !== 'ambiguous' || pending.baseUtc !== this.chartUtc() || pending.zone !== this.chartPlace?.zone) return;
+    if (!pending || pending.kind !== 'ambiguous' || pending.baseUtc !== this.navigationUtc() || pending.zone !== this.chartPlace?.zone) return;
     await this.applySkyTime({civil:pending.civil, occurrence});
   }
   editNonexistentSkyStep(): void {
@@ -1775,12 +1800,17 @@ export class AppComponent implements OnInit, OnDestroy {
     else this.selectedHouse.set(house);
     this.persistUiPreferences();
   }
-  setMode(mode: string): void {
+  setMode(mode: ChartMode): void {
     this.pauseLiveSky();
-    if(this.chartDataOutdated() && (mode==='transits' || mode==='synastry')) return;
+    this.stopSkyHold();
+    if(this.chartDataOutdated() && (mode==='transits' || mode==='synastry') && mode!==this.mode()) return;
     if (mode === 'natal' || mode === 'latitude' || mode === 'transits' || mode === 'synastry') {
+      if((mode==='transits' || mode==='synastry') && mode===this.mode()) mode='natal';
       if(mode!==this.mode()) {this.overlay.set(null);this.archivedOverlayId.set('');this.overlayError.set(false);}
-      this.mode.set(mode);if(mode==='transits' || mode==='synastry') void this.refreshArchive();
+      this.transitBase.set(null);this.pendingSkyStep.set(null);this.navigationCalculationError.set(false);
+      this.mode.set(mode);
+      if(mode==='synastry') void this.refreshArchive();
+      if(mode==='transits') void this.currentSky();
     }
   }
   selectOverlay(id: string): void {
@@ -1826,6 +1856,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (this.chartResult() !== active || this.tab() !== origin || this.mode() !== mode || this.startupGeneration !== generation || this.destroyed) return;
       if (result.kind !== 'ready') { this.overlayError.set(true); return; }
       this.overlay.set({chart: result.chart, provider:result.provider, utcIso, name: this.locale() === 'it' ? 'Cielo attuale' : 'Current sky', sessionId: null});
+      this.transitBase.set(this.overlay());
       this.archivedOverlayId.set('');
       this.mode.set('transits');
     } finally {this.overlayBusy.set(false);}

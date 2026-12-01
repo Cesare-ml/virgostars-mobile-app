@@ -66,13 +66,13 @@
               </section>
             }
             <div class="comparison-modes" role="group" [attr.aria-label]="locale() === 'it' ? 'Tipo di confronto' : 'Comparison mode'">
-              <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'natal'" (click)="setMode('natal')">{{ locale() === 'it' ? 'Tema' : 'Chart' }}</button>
-              <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
-              <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
+              <button type="button" class="secondary" [disabled]="(overlayBusy() || chartDataOutdated()) && mode() !== 'transits'" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
+              <button type="button" class="secondary" [disabled]="(overlayBusy() || chartDataOutdated()) && mode() !== 'synastry'" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
             </div>
-            @if (mode() === 'transits' || mode() === 'synastry') {
+            @if (mode() === 'transits' && overlayBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo transiti…' : 'Calculating transits…' }}</p> }
+            @if (mode() === 'transits' && overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Calcolo dei transiti non disponibile.' : 'Transit calculation unavailable.' }}</p> }
+            @if (mode() === 'synastry') {
               <section class="settings-card comparison-details" [attr.aria-label]="locale() === 'it' ? 'Opzioni confronto' : 'Comparison options'">
-                @if (mode() === 'transits') { <button type="button" class="secondary" [disabled]="overlayBusy() || calculating()" (click)="currentSky()">{{ locale() === 'it' ? 'Usa cielo attuale' : 'Use current sky' }}</button> }
                 @if (runtime() === 'ios') {
                   <label>{{ locale() === 'it' ? 'Tema temporaneo di confronto' : 'Temporary comparison chart' }} <select [disabled]="overlayBusy() || calculating()" [value]="overlay()?.sessionId ?? ''" (change)="selectOverlay($any($event.target).value)"><option value="">{{ locale() === 'it' ? 'Seleziona un tema' : 'Select a chart' }}</option>@for (chart of sessionCharts(); track chart.id) { <option [value]="chart.id" [disabled]="sessionChartOutdated(chart)">{{ chart.name }}{{ sessionChartOutdated(chart) ? (locale() === 'it' ? ' (da ricalcolare)' : ' (recalculate)') : '' }}</option> }</select></label>
                 } @else if (archiveState(); as archive) {
@@ -93,15 +93,15 @@
           }
           @if (effectiveMode() !== 'synastry' || effectiveHouse()) {
           <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [fixedStars]="arabicWheelSelection() ? [] : fixedStarsForWheel()" [selectedFixedStarId]="selectedFixedStarId()" [dodecatemoria]="!arabicWheelSelection() && showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" [kleroi]="arabicWheelSelection() ? [] : wheelKleroi()" [arabicPart]="arabicWheelSelection()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)" (fixedStarSelect)="selectedFixedStarId.set($event)">
-            <section sky-controls class="sky-navigation" [attr.aria-label]="locale() === 'it' ? 'Navigazione nel tempo' : 'Time navigation'">
+            <section sky-controls class="sky-navigation" [attr.aria-label]="mode() === 'transits' ? (locale() === 'it' ? 'Navigazione transiti' : 'Transit navigation') : (locale() === 'it' ? 'Navigazione nel tempo' : 'Time navigation')">
               <div class="sky-current-time" aria-live="polite">{{ navigationTime() }}</div>
               <div class="sky-stepper">
-                <button class="sky-arrow" type="button" [disabled]="overlayBusy()" [attr.aria-label]="locale() === 'it' ? 'Indietro nel tempo' : 'Back in time'" (pointerdown)="holdSky($event,-1)" (pointerup)="stopSkyHold()" (pointercancel)="stopSkyHold()" (lostpointercapture)="stopSkyHold()" (click)="clickSky($event,-1)">‹</button>
-                <input type="number" min="1" max="30" step="1" inputmode="numeric" [attr.aria-label]="locale() === 'it' ? 'Passo' : 'Step'" [value]="skyAmount" (input)="pauseLiveSky(); skyAmount = $any($event.target).valueAsNumber; pendingSkyStep.set(null)">
-                <select [attr.aria-label]="locale() === 'it' ? 'Unità di tempo' : 'Time unit'" [value]="skyStep" (change)="pauseLiveSky(); skyStep = $any($event.target).value; pendingSkyStep.set(null)"><option value="minute">{{ locale() === 'it' ? 'Minuti' : 'Minutes' }}</option><option value="hour">{{ locale() === 'it' ? 'Ore' : 'Hours' }}</option><option value="day">{{ locale() === 'it' ? 'Giorni' : 'Days' }}</option><option value="month">{{ locale() === 'it' ? 'Mesi' : 'Months' }}</option><option value="year">{{ locale() === 'it' ? 'Anni' : 'Years' }}</option></select>
-                <button class="sky-arrow" type="button" [disabled]="overlayBusy()" [attr.aria-label]="locale() === 'it' ? 'Avanti nel tempo' : 'Forward in time'" (pointerdown)="holdSky($event,1)" (pointerup)="stopSkyHold()" (pointercancel)="stopSkyHold()" (lostpointercapture)="stopSkyHold()" (click)="clickSky($event,1)">›</button>
+                <button class="sky-arrow" type="button" [disabled]="overlayBusy() || (mode() === 'transits' && !overlay())" [attr.aria-label]="locale() === 'it' ? 'Indietro nel tempo' : 'Back in time'" (pointerdown)="holdSky($event,-1)" (pointerup)="stopSkyHold()" (pointercancel)="stopSkyHold()" (lostpointercapture)="stopSkyHold()" (click)="clickSky($event,-1)">‹</button>
+                <input type="number" min="1" max="30" step="1" inputmode="numeric" [disabled]="mode() === 'transits' && !overlay()" [attr.aria-label]="locale() === 'it' ? 'Passo' : 'Step'" [value]="skyAmount" (input)="pauseLiveSky(); skyAmount = $any($event.target).valueAsNumber; pendingSkyStep.set(null)">
+                <select [disabled]="mode() === 'transits' && !overlay()" [attr.aria-label]="locale() === 'it' ? 'Unità di tempo' : 'Time unit'" [value]="skyStep" (change)="pauseLiveSky(); skyStep = $any($event.target).value; pendingSkyStep.set(null)"><option value="minute">{{ locale() === 'it' ? 'Minuti' : 'Minutes' }}</option><option value="hour">{{ locale() === 'it' ? 'Ore' : 'Hours' }}</option><option value="day">{{ locale() === 'it' ? 'Giorni' : 'Days' }}</option><option value="month">{{ locale() === 'it' ? 'Mesi' : 'Months' }}</option><option value="year">{{ locale() === 'it' ? 'Anni' : 'Years' }}</option></select>
+                <button class="sky-arrow" type="button" [disabled]="overlayBusy() || (mode() === 'transits' && !overlay())" [attr.aria-label]="locale() === 'it' ? 'Avanti nel tempo' : 'Forward in time'" (pointerdown)="holdSky($event,1)" (pointerup)="stopSkyHold()" (pointercancel)="stopSkyHold()" (lostpointercapture)="stopSkyHold()" (click)="clickSky($event,1)">›</button>
               </div>
-              <div class="sky-quick-actions"><button type="button" [disabled]="overlayBusy()" (click)="navigateToNow()">{{ locale() === 'it' ? 'Adesso' : 'Now' }}</button><button type="button" [disabled]="overlayBusy() || !canRestoreNavigation()" (click)="restoreNavigation()">{{ locale() === 'it' ? 'Ripristina' : 'Restore' }}</button></div>
+              <div class="sky-quick-actions"><button type="button" [disabled]="overlayBusy() || (mode() === 'transits' && !overlay())" (click)="navigateToNow()">{{ locale() === 'it' ? 'Adesso' : 'Now' }}</button><button type="button" [disabled]="overlayBusy() || !canRestoreNavigation()" (click)="restoreNavigation()">{{ locale() === 'it' ? 'Ripristina' : 'Restore' }}</button></div>
               @if (navigationError()) { <p role="alert">{{ locale() === 'it' ? 'Scegli un passo intero tra 1 e 30.' : 'Choose a whole-number step between 1 and 30.' }}</p> }
               @if (navigationCalculationError()) { <p role="alert">{{ locale() === 'it' ? 'Calcolo non disponibile. Il tema precedente è stato mantenuto.' : 'Calculation unavailable. The previous chart was kept.' }}</p> }
               @if (pendingSkyStep(); as pending) {
@@ -117,6 +117,25 @@
               }
             </section>
           </vs-chart-wheel>
+          @if (chartPanel() === 'chart' && mode() === 'transits' && overlay()) {
+          <section class="settings-card synods-card">
+            <h2>{{ locale() === 'it' ? 'Transiti sinodici' : 'Synodic transits' }}</h2>
+            <p>{{ locale() === 'it' ? 'Eventi sinodici registrati per il transito selezionato.' : 'Recorded synodic events for the selected transit.' }}</p>
+            <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadSynods()">{{ locale() === 'it' ? 'Mostra sinodi registrati' : 'Show recorded synods' }}</button>
+            @if (synodBusy()) { <p role="status">{{ locale() === 'it' ? 'Lettura eventi…' : 'Reading events…' }}</p> }
+            @if (synodResult(); as result) {
+              @if (result.kind === 'ready') {
+                <p>{{ locale() === 'it' ? 'Ultimi eventi registrati per l’istante del transito.' : 'Last recorded events for the transit instant.' }}</p>
+                <ul class="synod-list">@for (record of synodRows(); track record.body) { <li><div class="synod-title"><img class="celestial-glyph" [src]="pointGlyph(record.body)" alt=""><strong>{{ pointLabel(record.body,locale()) }}</strong><span>{{ record.phase ?? '—' }}</span></div>
+                  @if (record.phaseStatus) { <small>({{ record.phaseStatus === 'derived_from_recorded_thresholds' ? (locale() === 'it' ? 'fase ricavata dai dati registrati' : 'phase derived from recorded data') : (locale() === 'it' ? 'fase non disponibile' : 'phase unavailable') }})</small> }
+                  @for (item of synodInstants(record); track item.millis) { <button type="button" class="secondary" [disabled]="ephemerisImportBlocked()" (click)="openSynod(record,item.millis)">{{ item.label === 'start' ? (locale() === 'it' ? 'Inizio' : 'Start') : item.label }} · {{ synodTime(item.millis) }}</button> }
+                  @if (!synodInstants(record).length) { <span>{{ locale() === 'it' ? 'Data non disponibile' : 'Date unavailable' }}</span> }
+                </li> } @empty { <li>{{ locale() === 'it' ? 'Nessun evento disponibile.' : 'No events available.' }}</li> }</ul>
+              } @else { <p role="alert">{{ result.kind === 'archive_missing' ? (locale() === 'it' ? 'Archivio eventi non disponibile.' : 'Event archive unavailable.') : (locale() === 'it' ? 'Eventi non disponibili: verifica archivio e data.' : 'Events unavailable: check the archive and date.') }}</p> }
+            }
+            @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile calcolare il confronto per la data scelta.' : 'Could not calculate the comparison for that date.' }}</p> }
+          </section>
+          }
           } @else { <p role="alert">{{ locale() === 'it' ? 'I due temi non hanno un sistema di case comune: il grafico di sinastria non è disponibile.' : 'The two charts have no common house system: the synastry wheel is unavailable.' }}</p> }
           @if (chartPanel() === 'chart' && showFixedStarsOnWheel()) {
             @if (selectedFixedStar(); as selected) {
@@ -206,23 +225,6 @@
           </section>
           }
           @if (chartPanel() === 'tools') {
-          <section class="settings-card synods-card">
-            <h2>{{ locale() === 'it' ? 'Transiti sinodici' : 'Synodic transits' }}</h2>
-            <p>{{ locale() === 'it' ? 'Eventi sinodici registrati per il tema o il transito selezionato.' : 'Recorded synodic events for the selected chart or transit.' }}</p>
-            <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadSynods()">{{ locale() === 'it' ? 'Mostra sinodi registrati' : 'Show recorded synods' }}</button>
-            @if (synodBusy()) { <p role="status">{{ locale() === 'it' ? 'Lettura eventi…' : 'Reading events…' }}</p> }
-            @if (synodResult(); as result) {
-              @if (result.kind === 'ready') {
-                <p>{{ locale() === 'it' ? 'Ultimi eventi registrati per l’istante del confronto di transito, se presente; altrimenti per il tema.' : 'Last events recorded for the transit comparison instant, if present; otherwise for the chart.' }}</p>
-                <ul class="synod-list">@for (record of synodRows(); track record.body) { <li><div class="synod-title"><img class="celestial-glyph" [src]="pointGlyph(record.body)" alt=""><strong>{{ pointLabel(record.body,locale()) }}</strong><span>{{ record.phase ?? '—' }}</span></div>
-                  @if (record.phaseStatus) { <small>({{ record.phaseStatus === 'derived_from_recorded_thresholds' ? (locale() === 'it' ? 'fase ricavata dai dati registrati' : 'phase derived from recorded data') : (locale() === 'it' ? 'fase non disponibile' : 'phase unavailable') }})</small> }
-                  @for (item of synodInstants(record); track item.millis) { <button type="button" class="secondary" [disabled]="ephemerisImportBlocked()" (click)="openSynod(record,item.millis)">{{ item.label === 'start' ? (locale() === 'it' ? 'Inizio' : 'Start') : item.label }} · {{ synodTime(item.millis) }}</button> }
-                  @if (!synodInstants(record).length) { <span>{{ locale() === 'it' ? 'Data non disponibile' : 'Date unavailable' }}</span> }
-                </li> } @empty { <li>{{ locale() === 'it' ? 'Nessun evento disponibile.' : 'No events available.' }}</li> }</ul>
-              } @else { <p role="alert">{{ result.kind === 'archive_missing' ? (locale() === 'it' ? 'Archivio eventi non disponibile.' : 'Event archive unavailable.') : (locale() === 'it' ? 'Eventi non disponibili: verifica archivio e data.' : 'Events unavailable: check the archive and date.') }}</p> }
-            }
-            @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile calcolare il confronto per la data scelta.' : 'Could not calculate the comparison for that date.' }}</p> }
-          </section>
           <section class="settings-card session-save">
             @if (runtime() === 'ios') {
             <h2>{{ locale() === 'it' ? 'Temi temporanei' : 'Temporary charts' }}</h2>

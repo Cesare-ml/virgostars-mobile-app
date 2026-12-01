@@ -32,7 +32,13 @@ try {
         {id:'11111111-1111-4111-8111-111111111111',name:'Confronto fittizio',utcIso:'2000-01-01T12:00:00.000Z',timeZone:'UTC',latMicro:0,lngMicro:0,placeName:'',createdAtMs:1,updatedAtMs:1},
         {id:'22222222-2222-4222-8222-222222222222',name:'Case comuni',utcIso:'1999-01-01T12:00:00.000Z',timeZone:'UTC',latMicro:0,lngMicro:0,placeName:'',createdAtMs:1,updatedAtMs:1},
         {id:'33333333-3333-4333-8333-333333333333',name:'Case diverse',utcIso:'1998-01-01T12:00:00.000Z',timeZone:'UTC',latMicro:0,lngMicro:0,placeName:'',createdAtMs:1,updatedAtMs:1}]};
+      if(command==='synod_events') {
+        globalThis.synodInstant=args.request.utcMillis;
+        const start=args.request.utcMillis-60000;
+        return {protocolVersion:1,status:'ok',records:[{body:'Mars',startMillis:start,phase:'R2',phaseStatus:'derived_from_recorded_thresholds',phaseStartsMillis:[start,start+10000,start+20000,start+30000]}]};
+      }
       if(command==='calculate_chart') {
+        (globalThis.chartRequests??=[]).push(args.request.utcIso);
         if(globalThis.deferComparison) {
           globalThis.deferComparison=false;
           await new Promise(resolve=>{globalThis.finishComparison=resolve;});
@@ -53,29 +59,56 @@ try {
   await canvas.waitFor({state:'visible',timeout:45000});
   await page.waitForTimeout(1000);
   const originalWheel=await canvas.screenshot();
+  await menu.getByRole('button',{name:'Dodecatemori'}).click();
   await page.getByRole('button',{name:'Mostra dodecatemori nel grafico'}).click();
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  await canvas.waitFor({state:'visible',timeout:45000});
   await page.waitForTimeout(1000);
   const projectedWheel=await canvas.screenshot();
   assert.equal(originalWheel.equals(projectedWheel),false,'dodecatemoria must visibly alter the wheel');
+  await menu.getByRole('button',{name:'Dodecatemori'}).click();
   await page.getByLabel('Dodecatemorio da mostrare').selectOption('Moon');
+  await menu.getByRole('button',{name:'Grafico'}).click();
+  await canvas.waitFor({state:'visible',timeout:45000});
   await page.waitForTimeout(700);
-  assert.equal(await page.locator('vs-chart-wheel').getByRole('alert').count(),0);
   assert.equal((await canvas.screenshot()).equals(projectedWheel),false,'single projection must change the wheel');
   await page.waitForFunction(()=>globalThis.projectionTimerCount()===1);
+  const radix=await page.locator('.chart-heading p').innerText();
+  assert.equal(await page.getByRole('group',{name:'Tipo di confronto'}).getByRole('button',{name:'Tema',exact:true}).count(),0);
   await page.getByRole('button',{name:'Transiti',exact:true}).click();
-  await page.getByRole('button',{name:'Usa cielo attuale'}).click();
-  await page.getByText('Confronto: Cielo attuale',{exact:false}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Nascondi dodecatemori dal grafico'}).getAttribute('aria-pressed'),'true');
+  await page.getByRole('heading',{name:'Transiti sinodici'}).waitFor();
+  assert.equal(await page.locator('.comparison-details').count(),0,'transit controls do not show comparison selection');
+  const transitNav=page.getByRole('region',{name:'Navigazione transiti'});
+  const initialTime=await transitNav.locator('.sky-current-time').innerText();
+  const initialUtc=await page.evaluate(()=>globalThis.chartRequests.at(-1));
+  await transitNav.getByRole('button',{name:'Avanti nel tempo'}).click();
+  await page.waitForFunction(initial=>Date.parse(globalThis.chartRequests.at(-1))===Date.parse(initial)+240000,initialUtc);
+  await page.waitForFunction(initial=>document.querySelector('.sky-current-time')?.textContent.trim()!==initial,initialTime);
+  assert.equal(await page.locator('.chart-heading p').innerText(),radix,'transit navigation must not alter the radix');
+  await transitNav.getByRole('button',{name:'Ripristina'}).click();
+  await page.waitForFunction(initial=>document.querySelector('.sky-current-time')?.textContent.trim()===initial,initialTime);
+  await page.getByRole('button',{name:'Mostra sinodi registrati'}).click();
+  assert.equal(await page.evaluate(()=>globalThis.synodInstant),Date.parse(initialUtc));
+  await page.getByRole('button',{name:/D1 ·/}).click();
+  await page.waitForFunction(initial=>Date.parse(globalThis.chartRequests.at(-1))===Date.parse(initial)-60000,initialUtc);
+  assert.equal(await page.locator('.chart-heading p').innerText(),radix,'synod selection must not alter the radix');
+  await page.getByRole('button',{name:'Transiti',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Transiti',exact:true}).getAttribute('aria-pressed'),'false');
+  assert.equal(await page.getByRole('heading',{name:'Transiti sinodici'}).count(),0);
+  await page.getByRole('button',{name:'Transiti',exact:true}).click();
+  await page.getByRole('heading',{name:'Transiti sinodici'}).waitFor();
   await menu.getByRole('button',{name:'Aspetti'}).click();
   await page.waitForFunction(()=>globalThis.projectionTimerCount()===0);
   assert.match(await page.locator('.comparison-aspects').innerText(),/Transiti → tema/);
   await menu.getByRole('button',{name:'Grafico'}).click();
   await page.getByRole('button',{name:'Sinastria',exact:true}).click();
-  assert.equal(await page.getByText('Confronto: Cielo attuale',{exact:false}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Transiti sinodici'}).count(),0);
   await page.getByLabel('Tema di confronto salvato').selectOption('22222222-2222-4222-8222-222222222222');
   await page.getByText('Sistema comune usato per la sinastria: egizia').waitFor();
+  await menu.getByRole('button',{name:'Dodecatemori'}).click();
   assert.equal(await page.getByRole('button',{name:'Nascondi dodecatemori dal grafico'}).isDisabled(),true);
   assert.match(await page.locator('body').innerText(),/Dodecatemori sospesi durante la sinastria/);
+  await menu.getByRole('button',{name:'Grafico'}).click();
   await page.waitForFunction(()=>globalThis.projectionTimerCount()===0);
   await canvas.waitFor({state:'visible',timeout:45000});
   assert.equal(await page.locator('vs-chart-wheel').getByRole('alert').count(),0);
@@ -94,17 +127,18 @@ try {
   assert.equal(await canvas.count(),0);
   await page.getByLabel('Tema di confronto salvato').selectOption('11111111-1111-4111-8111-111111111111');
   await canvas.waitFor({state:'visible',timeout:45000});
-  await page.getByRole('button',{name:'Transiti',exact:true}).click();
+  await page.getByRole('button',{name:'Sinastria',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Sinastria',exact:true}).getAttribute('aria-pressed'),'false');
+  assert.equal(await page.getByLabel('Tema di confronto salvato').count(),0);
   await page.evaluate(()=>{globalThis.deferComparison=true;});
-  await page.getByRole('button',{name:'Usa cielo attuale'}).click();
+  await page.getByRole('button',{name:'Transiti',exact:true}).click();
   await page.waitForFunction(()=>typeof globalThis.finishComparison==='function');
-  await menu.getByRole('button',{name:'Latitudini'}).click();
+  await page.getByRole('button',{name:'Transiti',exact:true}).click();
   await page.evaluate(()=>globalThis.finishComparison());
-  await menu.getByRole('button',{name:'Grafico'}).click();
   await page.waitForTimeout(500);
-  assert.equal(await page.getByRole('button',{name:'Tema',exact:true}).getAttribute('aria-pressed'),'true');
-  assert.equal(await page.getByText('Confronto: Cielo attuale',{exact:false}).count(),0);
-  assert.equal(await page.getByRole('button',{name:'Nascondi dodecatemori dal grafico'}).isDisabled(),false);
+  assert.equal(await page.getByRole('button',{name:'Transiti',exact:true}).getAttribute('aria-pressed'),'false');
+  assert.equal(await page.getByRole('heading',{name:'Transiti sinodici'}).count(),0);
+  await menu.getByRole('button',{name:'Dodecatemori'}).click();
   assert.equal(await page.getByRole('button',{name:'Nascondi dodecatemori dal grafico'}).getAttribute('aria-pressed'),'true');
   const bottom=page.getByRole('navigation',{name:'Navigation'});
   await bottom.getByRole('button',{name:'Opzioni'}).click();
@@ -112,9 +146,9 @@ try {
   await page.locator('vs-chart-settings').getByRole('button',{name:'Luna',exact:true}).click();
   await page.locator('vs-chart-settings').getByLabel('Mostra',{exact:true}).uncheck();
   await bottom.getByRole('button',{name:'Carta'}).click();
-  await menu.getByRole('button',{name:'Grafico'}).click();
+  await menu.getByRole('button',{name:'Dodecatemori'}).click();
   assert.equal(await page.getByLabel('Dodecatemorio da mostrare').inputValue(),'tutti');
   assert.equal(await page.getByLabel('Dodecatemorio da mostrare').locator('option[value="Moon"]').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Synthetic projections, transits and directional synastry smoke passed, including hidden-point fallback and a stale calculation.');
+  console.log('Synthetic transit navigation, synod selection and directional synastry smoke passed, including a stale calculation.');
 } finally {await browser.close();}

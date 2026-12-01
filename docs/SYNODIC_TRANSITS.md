@@ -4,12 +4,16 @@
 packaged in the Android APK and extracted into app-private storage. The UI no
 longer requests an event file. The import workflow described below is historical.
 
-The Tools panel can show Studio-compatible recorded synod starts and, for
+The chart's transit mode shows Studio-compatible recorded synod starts beneath
+the wheel and transit navigation. Enabling transits calculates the current sky;
+the time controls and synod choices change the transit while retaining the
+radix. Selecting the active Transits or Synastry button again returns to the
+radix. The panel shows, for
 supported planets, recorded D1/R2/R3/D4 thresholds when the shared event reader
 can establish their ordering and a later recorded cycle start. Choosing an
 available instant calculates a transit comparison against the current chart at
 the chart location; it does not change the natal chart. The panel queries the
-transit instant when a transit comparison exists, otherwise the chart instant.
+transit instant.
 Unavailable dates and phases are not interpolated. Results are in memory and
 discarded on chart or comparison change. UTC display is rounded down to the
 millisecond supplied by the Desktop-compatible adapter.
