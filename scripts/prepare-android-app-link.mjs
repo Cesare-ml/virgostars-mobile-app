@@ -95,6 +95,34 @@ export function patchActivity(input) {
     .replace(/\n}\s*$/, `${functions}\n}\n`);
 }
 
+/** Remove only our exact opt-in Android callback, preserving other intent filters. */
+export function removeAppLinkManifest(input) {
+  const text=input.replace(/\r\n/g,'\n');
+  if (!text.includes(marker)) {
+    if(text.includes('/android/oauth/callback')) throw Error('Unrecognized Android callback');
+    return text;
+  }
+  if(!text.includes(filter) || text.indexOf(marker)!==text.lastIndexOf(marker)) throw Error('App Link manifest marker was modified');
+  const cleaned=text.replace(filter,'');
+  if(cleaned.includes('/android/oauth/callback')) throw Error('Unrecognized Android callback');
+  return cleaned;
+}
+
+export function removeAppLinkActivity(input) {
+  const text=input.replace(/\r\n/g,'\n');
+  if(!text.includes(marker)) {
+    if(text.includes('captureVirgoCallback') || text.includes('takeVirgoCallback')) throw Error('Unrecognized Android callback');
+    return text;
+  }
+  if(!text.includes(functions) || !text.includes(registerActivity) || !text.includes('    captureVirgoCallback(intent)\n    enableEdgeToEdge()') ||
+     text.indexOf(marker)!==text.lastIndexOf(marker)) throw Error('App Link activity marker was modified');
+  const cleaned=text.replace(functions,'').replace(registerActivity,'    super.onCreate(savedInstanceState)')
+    .replace('    captureVirgoCallback(intent)\n','');
+  if(cleaned.includes('captureVirgoCallback') || cleaned.includes('takeVirgoCallback')) throw Error('Unrecognized Android callback');
+  const withoutImport=cleaned.replace('import android.content.Intent\n','');
+  return /\bIntent\b/.test(withoutImport) ? cleaned : withoutImport;
+}
+
 async function main() {
   const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
   const manifest = resolve(root, 'src-tauri/gen/android/app/src/main/AndroidManifest.xml');

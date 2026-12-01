@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CALLBACK, patchActivity, patchManifest } from '../scripts/prepare-android-app-link.mjs';
+import { CALLBACK, patchActivity, patchManifest, removeAppLinkActivity, removeAppLinkManifest } from '../scripts/prepare-android-app-link.mjs';
 
 const manifest = `<?xml version="1.0"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -29,6 +29,19 @@ test('generated App Link targets only the fixed callback and patching is idempot
   assert.equal(patchManifest(output), output);
   assert.throws(() => patchManifest(manifest.replace('.MainActivity', '.OtherActivity')));
   assert.throws(() => patchManifest(output.replace('android:autoVerify="true"', 'android:autoVerify="false"')));
+});
+
+test('offline build removes only the known callback and rejects unexpected modifications',()=>{
+  const linkedManifest=patchManifest(manifest),linkedActivity=patchActivity(activity);
+  const offlineManifest=removeAppLinkManifest(linkedManifest),offlineActivity=removeAppLinkActivity(linkedActivity);
+  assert.equal(offlineManifest,manifest);
+  assert.equal(offlineActivity,activity);
+  assert.equal(removeAppLinkManifest(offlineManifest),offlineManifest);
+  assert.equal(removeAppLinkActivity(offlineActivity),offlineActivity);
+  assert.throws(()=>removeAppLinkManifest(linkedManifest.replace('android:autoVerify="true"','android:autoVerify="false"')));
+  assert.throws(()=>removeAppLinkActivity(linkedActivity.replace('input.data = null','input.data = input.data')));
+  const withOtherIntent=linkedActivity.replace('  override fun onCreate','  fun otherAction(value: Intent) {}\n  override fun onCreate');
+  assert.match(removeAppLinkActivity(withOtherIntent),/import android\.content\.Intent/);
 });
 
 test('cold and warm intents are stripped before Tauri and consumed only once', () => {

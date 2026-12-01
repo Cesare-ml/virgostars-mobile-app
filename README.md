@@ -6,8 +6,8 @@ Experimental open-source client built with **Angular 20 + TypeScript + Tauri 2 +
 
 - **Android:** sole target for the first MVP release.
 - **iOS:** outside the MVP. Existing macOS workflows for simulator previews and an unsigned iPhone IPA remain available for later work; see the [iOS build guide](docs/IOS.md).
-- **Offline-first goal:** Android has an experimental device-only encrypted chart archive; profiles and conflict-safe synchronization are planned.
-- **Present functionality:** responsive Italian/English shell, experimental native VirgoStars-Ephemeris calculation and an Android encrypted archive. Android builds stage and package the Desktop base ephemeris and supporting data; expanding coverage with downloadable date packs is not yet available. The chart uses the shared renderer and locally staged VirgoStars graphics. Account and synchronization remain experimental and are not active on the public backend.
+- **First Android release:** device-only encrypted chart archive; account access and synchronization are deferred.
+- **Present functionality:** responsive Italian/English shell, experimental native VirgoStars-Ephemeris calculation and an Android encrypted archive. Android builds stage and package the Desktop base ephemeris and supporting data; expanding coverage with downloadable date packs is not yet available. The chart uses the shared renderer and locally staged VirgoStars graphics. Standard Android builds exclude account and synchronization.
 
 [VirgoStars-Ephemeris setup and limitations](docs/EPHEMERIS_INTEGRATION.md). [Experimental local Swiss provider and limitations](docs/SWISS_LOCAL_PROTOTYPE.md). [Offline place catalog and attribution](docs/GEONAMES_CATALOG.md). [Chart symbols and font licenses](docs/CHART_SYMBOLS.md).
 

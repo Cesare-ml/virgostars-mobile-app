@@ -1,5 +1,21 @@
 # Android v1 — scope and implementation checkpoint
 
+## First Android release scope — 1 December 2026
+
+The maintainer removed account sign-in, registration and account synchronization
+from the first release. Its standard build uses the local encrypted archive,
+does not enable the experimental Android account/sync features, and removes the
+opt-in account callback from the generated Android project before packaging.
+The experimental code and earlier account checkpoints below remain available
+for later work; they do not describe an enabled release feature.
+
+The local archive can read a compatible v5 archive created by an earlier
+experimental beta without downgrading it: account-owned charts remain hidden
+and linked or queued charts stay protected, while device-local charts remain
+available. No account data or pending operations are deleted by this change.
+This compatibility has synthetic tests; physical-device upgrade verification
+is still required.
+
 ## Android usability and bundled data — 1 December 2026
 
 The Android build configuration stages the Desktop base DE441 slice, USNO
@@ -401,7 +417,8 @@ account imports. Records explicitly marked as account-owned are visible
 only to the active, unexpired native session for that profile; unscoped archive
 calls see device-local records only. The profile is not supplied by the
 WebView. Existing local charts are never assigned to the first signed-in user.
-Builds without experimental write sync reject schema 5 as newer. In the opt-in
+Earlier builds without experimental write sync rejected schema 5 as newer; the
+local-only release now preserves it with account-owned records hidden. In the opt-in
 Android build, a foreground synchronization pass scans the verified encrypted
 snapshot and imports compatible remote-only charts. It creates the owned
 chart, account link and ownership record in one sealed transaction after
