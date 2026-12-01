@@ -111,11 +111,12 @@ fn response_parts(response: Response, max: usize) -> Result<(u16, String, Vec<u8
     response_parts_with_created(response, max, false)
 }
 fn response_parts_with_created(response: Response, max: usize, allow_created:bool) -> Result<(u16, String, Vec<u8>), ()> {
-    response_parts_with_statuses(response,max,allow_created,false)
+    response_parts_with_statuses(response,max,allow_created,false,false)
 }
-fn response_parts_with_statuses(response: Response, max: usize, allow_created:bool, allow_conflict:bool) -> Result<(u16, String, Vec<u8>), ()> {
+fn response_parts_with_statuses(response: Response, max: usize, allow_created:bool, allow_conflict:bool, allow_create_errors:bool) -> Result<(u16, String, Vec<u8>), ()> {
     let status = response.status().as_u16();
-    if status != 200 && !(allow_created && status == 201) && !(allow_conflict && (status == 409 || status == 404)) {
+    if status != 200 && !(allow_created && status == 201) && !(allow_conflict && (status == 409 || status == 404))
+        && !(allow_create_errors && matches!(status,400|403|409|429)) {
         return Ok((status, String::new(), Vec::new()));
     }
     if response.content_length().is_some_and(|n| n > max as u64) {
@@ -140,7 +141,7 @@ impl LifecycleTransport for AndroidHttpsTransport {
         let mut auth=HeaderValue::from_str(&text).map_err(|_| ())?; auth.set_sensitive(true);
         let response=client(timeout)?.post(LIFECYCLE_ENDPOINT).header(ACCEPT,"application/json").header(CONTENT_TYPE,"application/json")
             .header(AUTHORIZATION,auth).body(Body::sized(SecretReader::new(body),body.len() as u64)).send().map_err(|_| ())?;
-        let (status,content_type,body)=response_parts_with_statuses(response,max,false,true)?;
+        let (status,content_type,body)=response_parts_with_statuses(response,max,false,true,false)?;
         Ok(LifecycleResponse{status,content_type,body})
     }
 }
@@ -156,7 +157,7 @@ impl CreateTransport for AndroidHttpsTransport {
         let response=client(timeout)?.post(CREATE_ENDPOINT).header(ACCEPT,"application/json")
             .header(CONTENT_TYPE,"application/json").header(AUTHORIZATION,auth)
             .body(Body::sized(SecretReader::new(body),body.len() as u64)).send().map_err(|_| ())?;
-        let (status,content_type,body)=response_parts_with_created(response,max_bytes,true)?;
+        let (status,content_type,body)=response_parts_with_statuses(response,max_bytes,true,false,true)?;
         Ok(CreateResponse{status,content_type,body})
     }
 }
@@ -346,6 +347,33 @@ mod tests {
         assert!(transport.post_create(CREATE_ENDPOINT,"synthetic.bearer.token","",MAX_TIMEOUT,MAX_CREATE_RESPONSE).is_err());
         assert!(transport.post_create(CREATE_ENDPOINT,"synthetic.bearer.token","{}",Duration::ZERO,MAX_CREATE_RESPONSE).is_err());
         assert!(transport.post_create(CREATE_ENDPOINT,"synthetic.bearer.token","{}",MAX_TIMEOUT,MAX_CREATE_RESPONSE+1).is_err());
+    }
+
+    #[cfg(feature = "android-write-sync-experimental")]
+    #[test]
+    fn create_error_bodies_are_bounded_and_other_errors_remain_redacted() {
+        use std::io::{Read,Write};
+        fn response(status:u16,body:&str)->Response {
+            let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+            let address=listener.local_addr().unwrap();let body=body.to_owned();
+            std::thread::spawn(move || {
+                let (mut stream,_)=listener.accept().unwrap();let mut request=[0u8;1024];let _=stream.read(&mut request);
+                let reply=format!("HTTP/1.1 {status} Synthetic\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+                stream.write_all(reply.as_bytes()).unwrap();
+            });
+            let tls=rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
+            reqwest::blocking::Client::builder().no_proxy().tls_backend_preconfigured(tls).build().unwrap().get(format!("http://{address}/synthetic")).send().unwrap()
+        }
+        for status in [400,403,409,429] {
+            let (code,kind,body)=response_parts_with_statuses(response(status,r#"{"error":"synthetic"}"#),256,true,false,true).unwrap();
+            assert_eq!(code,status);assert_eq!(kind,"application/json");assert_eq!(body,br#"{"error":"synthetic"}"#);
+        }
+        let (_,kind,body)=response_parts_with_statuses(response(500,r#"{"private":"synthetic"}"#),256,true,false,true).unwrap();
+        assert!(kind.is_empty() && body.is_empty());
+        assert!(response_parts_with_statuses(response(409,&"x".repeat(257)),256,true,false,true).is_err());
+        let (_,kind,body)=response_parts_with_statuses(response(400,r#"{"error":"synthetic"}"#),256,false,false,false).unwrap();
+        assert!(kind.is_empty() && body.is_empty());
     }
 
     #[test]
