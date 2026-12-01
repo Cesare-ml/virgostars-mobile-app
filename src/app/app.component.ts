@@ -32,7 +32,7 @@ import {newChartId, validChartRecord, hideAccountCharts, guardArchiveResponse, t
 import {filterArchive} from './archive-search';
 import {DEFAULT_STARTUP, type StartupPreference} from './startup-preference';
 import {readStartup, writeStartup} from './native/startup-preference';
-import {readDeviceUi, readDeviceChart, writeDeviceUi, writeDeviceChart} from './native/device-preferences';
+import {readDeviceUi, readDeviceChart, readDeviceStars, writeDeviceUi, writeDeviceChart, writeDeviceStars} from './native/device-preferences';
 import {chartElements} from './astro/elements';
 import {chartHeaderTime} from './astro/chart-header';
 import {pointGlyph,zodiacGlyph} from './astro/glyph-paths';
@@ -997,7 +997,7 @@ export class AppComponent implements OnInit, OnDestroy {
     return selected && common.includes(selected) ? selected : common[0] ?? null;
   });
   readonly preferredHouse = signal<HouseSystemId | null>('placido');
-  readonly houseOptions:readonly {id:HouseSystemId;label:string}[]=[{id:'placido',label:'Placido'}, {id:'egizia',label:'Egizia'}, {id:'koch',label:'Koch'}, {id:'regio-montano',label:'Regiomontano'}, {id:'porfirio',label:'Porfirio'}];
+  readonly houseOptions:readonly {id:HouseSystemId;label:string}[]=[{id:'placido',label:'Placido'}, {id:'egizia',label:'Vehlow'}, {id:'koch',label:'Koch'}, {id:'regio-montano',label:'Regiomontano'}, {id:'porfirio',label:'Porfirio'}, {id:'CAMPANUS',label:'Campano'}, {id:'EQUAL_ASCENDANT',label:'Case uguali dall’Ascendente'}, {id:'EQUAL_MIDHEAVEN',label:'Case uguali dal Medio Cielo'}, {id:'WHOLE_SIGN',label:'Segni interi'}, {id:'WHOLE_ARIES',label:'Ariete intero'}, {id:'MERIDIAN',label:'Meridiano'}, {id:'ALCABITIUS',label:'Alcabizio'}, {id:'KRUSINSKI_PISA_GOELZER',label:'Krusinski–Pisa–Goelzer'}, {id:'AZIMUTH',label:'Azimut'}, {id:'MORINUS',label:'Morino'}, {id:'POLICH_PAGE',label:'Polich–Page'}, {id:'APC',label:'APC'}, {id:'PULLEN_SD',label:'Pullen SD'}, {id:'PULLEN_SR',label:'Pullen SR'}, {id:'SRIPATI',label:'Sripati'}, {id:'CARTER_POLI_EQUATORIAL',label:'Carter poli-equatoriale'}, {id:'SUNSHINE',label:'Sunshine'}, {id:'ALBATEGNIUS',label:'Albategnius'}];
   readonly preferencesReady=signal(false);
   readonly uiPreferencesError=signal(false);
   readonly chartPreferencesError=signal(false);
@@ -1056,6 +1056,19 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly fixedStarAxisOrb=signal(1);
   readonly fixedStarsContactsOnly=signal(false);
   readonly fixedStarsIncludeDodecatemoria=signal(false);
+  readonly fixedStarDefaultsStatus=signal<'saved'|'error'|null>(null);
+  readonly starPreferencesReady=signal(false);
+  async saveFixedStarDefaults():Promise<void> {
+    const saved=await writeDeviceStars({magnitude:this.fixedStarMagnitudeLimit(),includeUnknown:this.fixedStarsIncludeUnknownMagnitude(),
+      longitudeOrb:this.fixedStarLongitudeOrb(),axisOrb:this.fixedStarAxisOrb()});
+    this.fixedStarDefaultsStatus.set(saved ? 'saved' : 'error');
+  }
+  private async loadFixedStarDefaults():Promise<void> {
+    const value=await readDeviceStars();if(this.destroyed) return;
+    this.fixedStarMagnitudeLimit.set(value.magnitude);this.fixedStarsIncludeUnknownMagnitude.set(value.includeUnknown);
+    this.fixedStarLongitudeOrb.set(value.longitudeOrb);this.fixedStarAxisOrb.set(value.axisOrb);
+    this.starPreferencesReady.set(true);
+  }
   setFixedStarOrb(input:HTMLInputElement, kind:'longitude'|'axis'):void {
     const target=kind==='longitude' ? this.fixedStarLongitudeOrb : this.fixedStarAxisOrb;
     const value=input.valueAsNumber;
@@ -1063,7 +1076,7 @@ export class AppComponent implements OnInit, OnDestroy {
     else input.value=String(target());
   }
   setFixedStarMagnitude(input:HTMLInputElement):void {
-    if(input.value==='') {this.fixedStarMagnitudeLimit.set(null);return;}
+    if(input.value==='' || input.valueAsNumber>20) {this.fixedStarMagnitudeLimit.set(null);return;}
     const value=input.valueAsNumber;
     if(Number.isFinite(value) && value>=-10 && value<=20) this.fixedStarMagnitudeLimit.set(value);
     else input.value=this.fixedStarMagnitudeLimit()?.toString() ?? '';
@@ -2057,6 +2070,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    void this.loadFixedStarDefaults();
     this.navigationState={tab:this.tab(),panel:this.chartPanel(),setting:this.settingsPage(),depth:0};
     window.history.replaceState({virgoNavigation:this.navigationState},'');
     window.addEventListener('popstate',this.onNavigationPop);

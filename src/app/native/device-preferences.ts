@@ -5,9 +5,40 @@ import {HOUSE_SYSTEM_IDS, type HouseSystemId} from './chart-calculation-contract
 
 export type DeviceUi = UiPreferences & Readonly<{houseSystem:HouseSystemId|null}>;
 export type PreferenceRead<T> = Readonly<{value:T; persisted:boolean}>;
+export type StarPreferences = Readonly<{magnitude:number|null;includeUnknown:boolean;longitudeOrb:number;axisOrb:number}>;
+const DEFAULT_STARS:StarPreferences={magnitude:null,includeUnknown:true,longitudeOrb:1,axisOrb:1};
+const STARS_KEY='virgostars.mobile.fixed-star-settings.v1';
 const defaultUi=():DeviceUi=>({...defaultUiPreferences(),houseSystem:null});
 const object=(v:unknown):v is Record<string,unknown>=>!!v && typeof v==='object' && !Array.isArray(v);
 const keys=(value:Record<string,unknown>,expected:readonly string[])=>Object.keys(value).length===expected.length && expected.every(key=>Object.hasOwn(value,key));
+function checkedStars(raw:unknown):StarPreferences|null {
+  if(!object(raw) || !keys(raw,['magnitude','includeUnknown','longitudeOrb','axisOrb']) ||
+    !(raw['magnitude']===null || typeof raw['magnitude']==='number' && Number.isFinite(raw['magnitude']) && raw['magnitude']>=-10 && raw['magnitude']<=20) ||
+    typeof raw['includeUnknown']!=='boolean' || typeof raw['longitudeOrb']!=='number' || !Number.isFinite(raw['longitudeOrb']) || raw['longitudeOrb']<0 || raw['longitudeOrb']>15 ||
+    typeof raw['axisOrb']!=='number' || !Number.isFinite(raw['axisOrb']) || raw['axisOrb']<0 || raw['axisOrb']>15) return null;
+  return raw as StarPreferences;
+}
+export async function readDeviceStars():Promise<StarPreferences> {
+  try {
+    if(isTauri()) {
+      const raw=await invoke('device_preferences',{request:{protocolVersion:1,operation:'get',section:'stars'}});
+      if(!object(raw) || raw['protocolVersion']!==1 || raw['status']!=='ok' || raw['ui']!==null || raw['chart']!==null) return DEFAULT_STARS;
+      return checkedStars(raw['stars']) ?? DEFAULT_STARS;
+    }
+    const raw=localStorage.getItem(STARS_KEY);if(!raw || raw.length>512) return DEFAULT_STARS;
+    return checkedStars(JSON.parse(raw)) ?? DEFAULT_STARS;
+  } catch {return DEFAULT_STARS;}
+}
+export async function writeDeviceStars(value:StarPreferences):Promise<boolean> {
+  try {
+    const clean=checkedStars(value);if(!clean) return false;
+    if(isTauri()) {
+      const raw=await invoke('device_preferences',{request:{protocolVersion:1,operation:'set',section:'stars',stars:clean}});
+      return object(raw) && raw['protocolVersion']===1 && raw['status']==='ok' && raw['ui']===null && raw['chart']===null && JSON.stringify(checkedStars(raw['stars']))===JSON.stringify(clean);
+    }
+    localStorage.setItem(STARS_KEY,JSON.stringify(clean));return true;
+  } catch {return false;}
+}
 
 function checkedUi(raw:unknown):DeviceUi|null {
   if(!object(raw) || !keys(raw,['theme','locale','houseSystem']) ||

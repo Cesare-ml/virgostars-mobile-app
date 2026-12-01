@@ -1,5 +1,7 @@
 # Mobile display preferences
 
+Fixed-star default magnitude, inclusion of unknown magnitudes, and the two contact orbs use a separate validated app-private file when explicitly saved. They contain no chart or account data; corrupt or newer files are not overwritten. Browser previews use browser storage. Android device persistence has not yet been verified for these new fields.
+
 Status: **experimental, integrated on Android**. The app stores language, light/dark appearance, selected house system, aspect visibility and individual aspect/point settings and orbs in two separate app-private files in Android's no-backup directory. The startup choice remains in its existing separate file. Chart inputs and personal records are not part of these display files and stay in the encrypted archive.
 
 The native IPC accepts only two fixed sections and validated, bounded preference fields. Writes use a temporary file, flush it and replace the previous file; a corrupt or unsupported-version native file is reported and not silently overwritten. The interface displays a warning and offers a retry when settings cannot be saved. Consecutive changes are queued per section, and controls are disabled while their initial values load. The selected house system is retained even if a particular chart cannot supply it; that chart uses an available system without replacing the preference.

@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, ElementRef, EventEmitter, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, inject, signal } from '@angular/core';
 import { defaultOpzioniGrafico, GestoreImmagini, GraficoRenderService, TemaRender } from 'grafici-astrologici';
-import { Camera, Object3D, Vector3 } from 'three';
+import { Camera, Mesh, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 import type { ChartProviderV1, ChartSnapshotV1, HouseSystemId } from '../native/chart-calculation-contract';
 import { nextPlanetSelection } from './planet-selection';
 import { buildTemaRenderData } from './tema-render-data';
@@ -62,6 +62,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input() mode: ChartMode = 'natal';
   @Input() overlay: OverlayChart | null = null;
   @Input() fixedStars:readonly FixedStarMarker[] = [];
+  @Input() selectedFixedStarId:number|null = null;
   @Input() dodecatemoria = false;
   @Input() dodecatemoriaPoint = 'tutti';
   @Input() kleroi:readonly LotRow[] = [];
@@ -109,6 +110,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['activePlanet'] && this.initialized && !this.disposed) this.syncPlanetFocus();
+    if (changes['selectedFixedStarId'] && this.initialized && !this.disposed) this.syncStarFocus();
     if (this.initialized && !this.disposed) {
       const active=this.chart.houses.find(h=>h.id===this.activeHouse);
       const houseChanged=!!active && active.id!==this.selectedHouse() && !!(changes['activeHouse'] || changes['chart']);
@@ -120,6 +122,17 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   private syncPlanetFocus(): void {
     const name = this.activePlanet;
     if (typeof this.renderer.highlightPlanet === 'function') this.renderer.highlightPlanet(name && this.chart.bodies.some(body => body.id === name) ? {layer:'natal',name} : null);
+  }
+  private syncStarFocus():void {
+    const scene=(this.renderer as unknown as {scene?:Object3D}).scene;
+    if(!scene) return;
+    scene.traverse(object=>{
+      if(!(object instanceof Mesh) || !Number.isSafeInteger(object.userData?.['fixedStarId']) || !(object.material instanceof MeshBasicMaterial)) return;
+      const selected=object.userData['fixedStarId']===this.selectedFixedStarId;
+      object.scale.setScalar(selected ? 2.2 : 1);
+      object.material.color.setHex(selected ? (this.theme==='light' ? 0xb33217 : 0xffffff) : 0xe5b744);
+    });
+    this.renderer.render();
   }
   private onPlanetInteraction = (event: PlanetInteraction): void => {
     if (this.disposed || this.state() !== 'ready' || event.type !== 'click' || event.planet.layer !== 'natal') return;
@@ -240,7 +253,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
       const {chart, comparison, none, options, mode} = this.sceneInputs();
       await this.renderer.disegnaScena(chart, mode === 'transits' ? comparison : none,
         mode === 'synastry' ? comparison : none, mode === 'latitude' ? 'latitudini' : 'carta-astrale', options);
-      if (!this.disposed && ticket === this.revision) { transparentChartBackground(this.renderer); this.updateResolution(); this.syncPlanetFocus(); this.hasRendered.set(true); this.state.set('ready'); this.startProjectionRepaint(); }
+      if (!this.disposed && ticket === this.revision) { transparentChartBackground(this.renderer); this.updateResolution(); this.syncPlanetFocus(); this.syncStarFocus(); this.hasRendered.set(true); this.state.set('ready'); this.startProjectionRepaint(); }
     } catch {
       if (!this.disposed && ticket === this.revision) this.state.set('error');
     }

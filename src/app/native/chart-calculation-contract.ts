@@ -9,7 +9,9 @@ export const CHART_BODY_IDS = Object.freeze([
 ] as const);
 export type ChartBodyId = typeof CHART_BODY_IDS[number];
 
-export const HOUSE_SYSTEM_IDS = Object.freeze(['egizia', 'placido', 'koch', 'regio-montano', 'porfirio'] as const);
+export const NATIVE_HOUSE_SYSTEM_IDS = Object.freeze(['egizia', 'placido', 'koch', 'regio-montano', 'porfirio'] as const);
+export const EXTRA_HOUSE_SYSTEM_IDS = Object.freeze(['CAMPANUS', 'EQUAL_ASCENDANT', 'EQUAL_MIDHEAVEN', 'WHOLE_SIGN', 'WHOLE_ARIES', 'MERIDIAN', 'ALCABITIUS', 'KRUSINSKI_PISA_GOELZER', 'AZIMUTH', 'MORINUS', 'POLICH_PAGE', 'APC', 'PULLEN_SD', 'PULLEN_SR', 'SRIPATI', 'CARTER_POLI_EQUATORIAL', 'SUNSHINE', 'ALBATEGNIUS'] as const);
+export const HOUSE_SYSTEM_IDS = Object.freeze([...NATIVE_HOUSE_SYSTEM_IDS, ...EXTRA_HOUSE_SYSTEM_IDS] as const);
 export type HouseSystemId = typeof HOUSE_SYSTEM_IDS[number];
 
 export type EphemerisSource = 'moshier' | 'swiss_files' | 'jpl' | 'virgostars_model' | 'jpl_small_body';
@@ -136,7 +138,7 @@ function decodeHouseSystem(raw: unknown, seen: Set<string>): ChartHouseSystemV1 
   const cusps = denseArray(field(raw, 'cuspsDeg'), 12);
   if (cusps.length !== 12) throw new Error(PROTOCOL_ERROR);
   return Object.freeze({
-    id: member(field(raw, 'id'), HOUSE_SYSTEM_IDS, seen),
+    id: member(field(raw, 'id'), NATIVE_HOUSE_SYSTEM_IDS, seen),
     cuspsDeg: Object.freeze(cusps.map(circle)),
     ascendantDeg: circle(field(raw, 'ascendantDeg')),
     mcDeg: circle(field(raw, 'mcDeg')),
@@ -186,18 +188,18 @@ export function decodeChartResponse(raw: unknown): DecodedResponse {
     const bodyIds = new Set<string>();
     const bodies = denseArray(field(chart, 'bodies'), CHART_BODY_IDS.length).map(body => decodeBody(body, bodyIds));
     const houseIds = new Set<string>();
-    const houses = denseArray(field(chart, 'houses'), HOUSE_SYSTEM_IDS.length)
+    const houses = denseArray(field(chart, 'houses'), NATIVE_HOUSE_SYSTEM_IDS.length)
       .map(system => decodeHouseSystem(system, houseIds));
     // A body or system is either computed or listed as unavailable, never both.
     const unavailableBodies = denseArray(field(chart, 'unavailableBodies'), CHART_BODY_IDS.length)
       .map(id => member(id, CHART_BODY_IDS, bodyIds));
-    const unavailableHouseSystems = denseArray(field(chart, 'unavailableHouseSystems'), HOUSE_SYSTEM_IDS.length)
-      .map(id => member(id, HOUSE_SYSTEM_IDS, houseIds));
+    const unavailableHouseSystems = denseArray(field(chart, 'unavailableHouseSystems'), NATIVE_HOUSE_SYSTEM_IDS.length)
+      .map(id => member(id, NATIVE_HOUSE_SYSTEM_IDS, houseIds));
     const julianDayUt = finite(field(chart, 'julianDayUt'), 2_300_000, 2_600_000);
     const factsDescriptor = Object.getOwnPropertyDescriptor(chart, 'houseAngleFacts');
     const houseAngleFacts = factsDescriptor ? decodeHouseAngles(field(chart, 'houseAngleFacts'), julianDayUt) : undefined;
     if (providerId === 'virgostars_ephemeris') {
-      if (engineVersion !== 'core-0.1.0-6835e00' || !houseAngleFacts || houses.length !== 0 || unavailableHouseSystems.length !== HOUSE_SYSTEM_IDS.length) throw new Error(PROTOCOL_ERROR);
+      if (engineVersion !== 'core-0.1.0-6835e00' || !houseAngleFacts || houses.length !== 0 || unavailableHouseSystems.length !== NATIVE_HOUSE_SYSTEM_IDS.length) throw new Error(PROTOCOL_ERROR);
     } else if (houseAngleFacts) throw new Error(PROTOCOL_ERROR);
     if (!bodyIds.has('Sun') || !bodyIds.has('Moon') ||
         unavailableBodies.includes('Sun') || unavailableBodies.includes('Moon')) {

@@ -13,6 +13,6 @@ export async function calculateChart(request: ChartRequestV1): Promise<ChartCalc
     invoke: (command, args) => invoke<unknown>(command, args),
   }, snapshot);
   if (result.kind !== 'ready' || !result.chart.houseAngleFacts) return result;
-  try { return {...result, chart:assembleSharedHouses(result.chart, result.provider, snapshot)}; }
+  try { return {...result, chart:await assembleSharedHouses(result.chart, result.provider, snapshot)}; }
   catch { return {kind:'calculation_failed'}; }
 }
