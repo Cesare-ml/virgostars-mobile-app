@@ -24,6 +24,7 @@ fn main() {
             "account_update",
             "account_reconcile",
             "account_apply_snapshot",
+            "account_import_snapshot",
             "account_keep_missing",
             "account_conflict_view",
             "account_accept_remote",

@@ -291,8 +291,8 @@ connection/foreground and on a timer; they do not run while the app is closed.
 The app also attempts to resume a previously consented persistent session when
 it returns to the foreground or connectivity returns. An ambiguous refresh is
 not replayed: the existing recovery-required state remains authoritative.
-Unprepared offline deletions, importing remote-only charts and complete inbound
-reconciliation are not provided by this pass.
+Unprepared offline deletions and complete inbound reconciliation are not
+provided by this pass. A separate import pass is described below.
 
 A separate opt-in inbound pass examines existing account links against the
 verified, profile-bound snapshot. Before applying a projected remote change it
@@ -302,35 +302,37 @@ ambiguous or nonexistent civil times; a mismatch with the server also fails
 closed. Local queued operations block inbound replacement. Missing remote charts
 remain local and are flagged for comparison: snapshot absence or a generic 404
 is not treated as an authenticated deletion. The scan is bounded and advances
-across passes. It neither imports remote-only charts nor supplies a complete
-conflict resolution workflow or account-isolated offline storage.
+across passes. Import and account-isolated offline storage are separate paths;
+the conflict resolution workflow is not complete.
 
-The opt-in native archive now has a tested schema-5 ownership boundary for
-future account imports. Records explicitly marked as account-owned are visible
+The opt-in native archive has a tested schema-5 ownership boundary for
+account imports. Records explicitly marked as account-owned are visible
 only to the active, unexpired native session for that profile; unscoped archive
 calls see device-local records only. The profile is not supplied by the
 WebView. Existing local charts are never assigned to the first signed-in user.
-Builds without experimental write sync reject schema 5 as newer. An isolated
-native import primitive can now create an owned chart, its account link and
-the ownership record in one sealed transaction after validating the snapshot,
-session and exact server projection. It is idempotent and keeps unsupported
-records or unconfirmed writes out of the committed archive. It is not called
-by the app yet: no runtime path migrates an archive to schema 5 or imports
-remote-only charts. This is groundwork rather than an activated feature.
-An isolated native scan can traverse the snapshot in bounded batches, advance
-past unsupported entries, and retry an interrupted or unconfirmed import from
-the previous cursor. The coordinator can run this scan against a verified
-profile's encrypted snapshot and keeps its cursor bound to that profile in
-memory; restart or a different account may restart the scan safely. It is not
-scheduled or exposed by the app yet.
+Builds without experimental write sync reject schema 5 as newer. In the opt-in
+Android build, a foreground synchronization pass scans the verified encrypted
+snapshot and imports compatible remote-only charts. It creates the owned
+chart, account link and ownership record in one sealed transaction after
+checking the live session and exact representable server projection. The first
+successful import migrates the archive to schema 5. Unsupported or changed
+charts are reported, and a full archive or uncertain response is retried.
+Imports wait while that profile has an unconfirmed create, including a second
+check inside the archive transaction, to avoid duplicating a remotely created
+chart after a lost response. The scan checks up to three new charts per pass
+and at most 100 total; further automatic batches are scheduled after 60 seconds.
+Manual synchronization can start another pass sooner. Its in-memory cursor is
+profile-bound and restart safely rescans.
+The import command is bound to the initiating native session, and an in-flight
+operation may finish after the app backgrounds. The snapshot is bounded by the
+server contract; no absence is interpreted as a deletion. Imported records
+contain the mobile-representable projection, not all online-only fields.
 
 Account-owned rows now carry a native ownership marker into the UI. When the
 session is lost or the app backgrounds, marked archive entries and active
 account-owned views are removed; late archive responses cannot restore a
 previous account's entries. Account-owned charts are excluded from startup
-preferences. A new-chart form cloned from account data and unsaved form edits
-still need a durable, privacy-safe lifecycle before automatic import can be
-enabled. These checks are locally tested; device account switching is not.
+preferences. These checks are locally tested; device account switching is not.
 
 A separate native draft-store prototype can persist one partial account-derived
 form per verified profile using authenticated encryption and a revisioned
