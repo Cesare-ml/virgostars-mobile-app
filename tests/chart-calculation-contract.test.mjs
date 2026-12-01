@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CHART_BODY_IDS, HOUSE_SYSTEM_IDS, decodeChartResponse, requestChart, validChartRequest,
+  CHART_BODY_IDS, NATIVE_HOUSE_SYSTEM_IDS, decodeChartResponse, requestChart, validChartRequest,
 } from '../src/app/native/chart-calculation-contract.ts';
 
 // Visibly fictional values: evenly spaced longitudes, not an ephemeris.
@@ -26,7 +26,7 @@ function okResponse() {
     chart: {
       julianDayUt: 2451545.0,
       bodies: computed.map(body),
-      houses: HOUSE_SYSTEM_IDS.map(houseSystem),
+      houses: NATIVE_HOUSE_SYSTEM_IDS.map(houseSystem),
       unavailableBodies: ['Chiron'],
       unavailableHouseSystems: [],
     },
@@ -140,7 +140,7 @@ function ephemerisResponse() {
   raw.provider={id:'virgostars_ephemeris',engineVersion:'core-0.1.0-6835e00'};
   raw.chart.julianDayUt=2451545;
   raw.chart.houses=[];
-  raw.chart.unavailableHouseSystems=[...HOUSE_SYSTEM_IDS];
+  raw.chart.unavailableHouseSystems=[...NATIVE_HOUSE_SYSTEM_IDS];
   raw.chart.bodies=raw.chart.bodies.map((body,index)=>({...body,ephemerisSource:index < 10 ? 'jpl' : 'virgostars_model'}));
   raw.chart.houseAngleFacts={model:'iau2006_2000b_utc_as_ut1',timeSource:'iers_leap_seconds',ttJulianDay:2451545.00074,
     latitudeDeg:0,longitudeDegEast:0,armcDeg:270,trueObliquityDeg:23.439,ascendantDeg:0,mcDeg:270,vertexDeg:180};

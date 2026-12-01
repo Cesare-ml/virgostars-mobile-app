@@ -32,7 +32,7 @@ async function setup(page,legacyVersion=1) {
           if(section==='ui')globalThis.fixtureUiWrites=(globalThis.fixtureUiWrites||0)+1;
         }
         const value=JSON.parse(localStorage.getItem(key)||'null');
-        return {protocolVersion:1,status:'ok',ui:section==='ui'?value:null,chart:section==='chart'?value:null};
+        return {protocolVersion:1,status:'ok',ui:section==='ui'?value:null,chart:section==='chart'?value:null,stars:section==='stars'?value:null};
       }
       if(command==='calculate_fixed_stars') return {protocolVersion:1,status:'ok',catalog:'catalog',unavailableCount:0,stars:Array.from({length:10},(_,i)=>({id:i+1,name:'Synthetic star '+i,longitudeDeg:i*31,latitudeDeg:0,magnitude:1,approximate:false,constellation:null,trueAltitudeDeg:25,azimuthSouthWestDeg:80,interpretations:Object.fromEntries(['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'].map(name=>[name,'Fictional Desktop interpretation']))}))};
       if(command==='calculate_chart') {
@@ -74,6 +74,8 @@ try {
   }
   assert.ok(touchHit,'A star marker must respond to touch');
   assert.match(await page.locator('.selected-star').innerText(),/Synthetic star/);
+  const detailsBox=await page.locator('.selected-star').boundingBox();
+  assert.ok(detailsBox && detailsBox.y>=0 && detailsBox.y+detailsBox.height<=844,'selected star details must remain within the phone viewport');
   assert.match(await page.locator('.star-interpretation').first().innerText(),/Fictional Desktop interpretation/);
   await page.getByRole('button',{name:'Close star details'}).click();
   await canvas.scrollIntoViewIfNeeded();const dragBox=await canvas.boundingBox();
@@ -82,5 +84,15 @@ try {
     el.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch',pointerId:8,clientX:p.x+30,clientY:p.y,bubbles:true}));
   },{x:dragBox.x+hit.x,y:dragBox.y+hit.y});
   assert.equal(await page.locator('.selected-star').count(),0,'scrolling must not select a star');
+  await page.locator('.fixed-stars > details > summary').click();
+  const orb=page.locator('.fixed-stars input[type=range]').nth(1);
+  await orb.evaluate(el=>{el.value='2.5';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.getByRole('button',{name:'Save settings as defaults'}).click();
+  assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-native-stars')))).longitudeOrb,2.5);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('vs-chart-wheel canvas').waitFor({state:'visible',timeout:45000});
+  await page.getByRole('button',{name:'Fixed stars',exact:true}).click();
+  await page.locator('.fixed-stars > details > summary').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.fixed-stars input[type=range]')[1]?.value==='2.5');
   console.log('Fixed-star wheel smoke passed: bundled resonator, markers and touch selection.');
 } finally {await browser.close();}
