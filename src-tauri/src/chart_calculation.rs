@@ -242,8 +242,11 @@ pub(crate) fn active_provider() -> Option<&'static dyn EphemerisProvider> {
 }
 
 #[tauri::command]
-pub fn calculate_chart(request: ChartRequestV1) -> ChartResponseV1 {
-    respond(active_provider(), &request)
+pub async fn calculate_chart(request: ChartRequestV1) -> ChartResponseV1 {
+    // Opening the bundled kernel and calculating a chart perform disk I/O and
+    // CPU work. Never hold the Android UI thread while either operation runs.
+    tauri::async_runtime::spawn_blocking(move || respond(active_provider(), &request))
+        .await.unwrap_or_else(|_| failure("calculation_failed"))
 }
 
 #[cfg(test)]

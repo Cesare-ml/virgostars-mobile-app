@@ -9,6 +9,13 @@ repository. The importer discussion below describes the earlier prototype and
 is no longer exposed in the Android interface. Automatic download and use of
 additional DE441 date packs is not yet implemented on mobile.
 
+Android copies bundled assets into an app-private, versioned directory on first
+use, using staging files and size checks. Later starts reuse regular files of
+the expected size without hashing the entire dataset. Calculations run on a
+blocking worker rather than the UI thread; incomplete staged files are never
+used. A same-size corruption of a previously installed asset is not detected
+by the startup size check.
+
 The Desktop release catalog and its validated, resumable download code are
 available behind the isolated `de441-pack-catalog` build feature. This is a
 foundation only: it is not registered as an app command or included in the

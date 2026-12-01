@@ -35,6 +35,8 @@ async function setup(page,legacyVersion=1) {
         return {protocolVersion:1,status:'ok',ui:section==='ui'?value:null,chart:section==='chart'?value:null};
       }
       if(command==='calculate_chart') {
+        globalThis.fixtureChartCalls=(globalThis.fixtureChartCalls||0)+1;
+        if(globalThis.fixtureHoldFirstChart && globalThis.fixtureChartCalls===1) await new Promise(resolve=>globalThis.releaseFirstChart=resolve);
         const ids=['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'];
         const house=id=>({id,cuspsDeg:Array.from({length:12},(_,i)=>(100+i*30)%360),ascendantDeg:100,mcDeg:10,armcDeg:10,vertexDeg:200});
         return {protocolVersion:1,status:'ok',provider:{id:'fixture',engineVersion:'test'},chart:{julianDayUt:2451545,
@@ -72,5 +74,25 @@ try {
   await page.getByRole('button',{name:'New chart',exact:true}).first().click();
   await page.getByLabel('IANA time zone (e.g. Europe/Rome)').waitFor();
   await page.goBack();await page.getByRole('heading',{name:'My library'}).waitFor();
+  const delayed=await browser.newPage({viewport:{width:390,height:844}});
+  await delayed.addInitScript(()=>{globalThis.fixtureHoldFirstChart=true;});await setup(delayed);
+  await delayed.goto('http://localhost/',{waitUntil:'domcontentloaded'});
+  await delayed.waitForFunction(()=>typeof globalThis.releaseFirstChart==='function');
+  await delayed.getByRole('navigation',{name:'Navigation'}).getByRole('button',{name:'Chart',exact:true}).click();
+  await delayed.evaluate(()=>globalThis.releaseFirstChart());
+  await delayed.locator('vs-chart-wheel').waitFor({timeout:45000});
+  await delayed.close();
+  const returned=await browser.newPage({viewport:{width:390,height:844}});
+  await returned.addInitScript(()=>{globalThis.fixtureHoldFirstChart=true;});await setup(returned);
+  await returned.goto('http://localhost/',{waitUntil:'domcontentloaded'});
+  await returned.waitForFunction(()=>typeof globalThis.releaseFirstChart==='function');
+  const bottom=returned.getByRole('navigation',{name:'Navigation'});
+  await bottom.getByRole('button',{name:'Library',exact:true}).click();
+  await bottom.getByRole('button',{name:'Chart',exact:true}).click();
+  await returned.locator('vs-chart-wheel').waitFor({timeout:45000});
+  assert.equal(await returned.evaluate(()=>globalThis.fixtureChartCalls),2);
+  await returned.evaluate(()=>globalThis.releaseFirstChart());
+  await returned.locator('vs-chart-wheel canvas').waitFor({state:'visible',timeout:45000});
+  await returned.close();
   console.log('Navigation smoke passed: chart panels, Android-style back, settings and safe form exit.');
 } finally {await browser.close();}
