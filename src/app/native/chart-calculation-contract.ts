@@ -199,7 +199,7 @@ export function decodeChartResponse(raw: unknown): DecodedResponse {
     const factsDescriptor = Object.getOwnPropertyDescriptor(chart, 'houseAngleFacts');
     const houseAngleFacts = factsDescriptor ? decodeHouseAngles(field(chart, 'houseAngleFacts'), julianDayUt) : undefined;
     if (providerId === 'virgostars_ephemeris') {
-      if (engineVersion !== 'core-0.1.0-6835e00' || !houseAngleFacts || houses.length !== 0 || unavailableHouseSystems.length !== NATIVE_HOUSE_SYSTEM_IDS.length) throw new Error(PROTOCOL_ERROR);
+      if (engineVersion !== 'core-0.1.0-28f4ce8' || !houseAngleFacts || houses.length !== 0 || unavailableHouseSystems.length !== NATIVE_HOUSE_SYSTEM_IDS.length) throw new Error(PROTOCOL_ERROR);
     } else if (houseAngleFacts) throw new Error(PROTOCOL_ERROR);
     if (!bodyIds.has('Sun') || !bodyIds.has('Moon') ||
         unavailableBodies.includes('Sun') || unavailableBodies.includes('Moon')) {

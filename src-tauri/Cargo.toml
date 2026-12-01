@@ -15,7 +15,7 @@ default = ["virgostars-ephemeris", "archive-mobile"]
 swiss-ephemeris = ["dep:sweph-sys"]
 virgostars-ephemeris = ["dep:virgostars-ephemeris-core"]
 # Isolated Desktop catalog port; deliberately not part of the production feature set.
-de441-pack-catalog = ["dep:virgostars-ephemeris-packs", "dep:sha2", "dep:reqwest", "reqwest/stream", "reqwest/rustls", "dep:rustls", "dep:fs2"]
+de441-pack-catalog = ["dep:virgostars-ephemeris-core", "dep:sha2", "dep:reqwest", "reqwest/stream", "reqwest/rustls", "dep:rustls", "dep:fs2"]
 # Test-only source slice; intentionally not registered with the app.
 archive-experimental = ["dep:chacha20poly1305", "dep:rusqlite", "dep:zeroize", "dep:getrandom"]
 archive-mobile = ["dep:chacha20poly1305", "dep:rusqlite", "dep:zeroize", "dep:getrandom", "dep:jni", "dep:ndk-context", "dep:sha2"]
@@ -39,8 +39,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 sweph-sys = { version = "=0.3.0", optional = true }
-virgostars-ephemeris-core = { git = "https://github.com/Cesare-ml/VirgoStars-Ephemeris", rev = "6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa", optional = true }
-virgostars-ephemeris-packs = { package = "virgostars-ephemeris-core", git = "https://github.com/Cesare-ml/VirgoStars-Ephemeris", rev = "28f4ce81fd5bf9a0434faec8fcb5aecdde378856", optional = true }
+virgostars-ephemeris-core = { git = "https://github.com/Cesare-ml/VirgoStars-Ephemeris", rev = "28f4ce81fd5bf9a0434faec8fcb5aecdde378856", optional = true }
 virgostars-events-core = { git = "https://github.com/Cesare-ml/VirgoStars-Event-Ephemeris", rev = "d22ed69370d45a40b53f46e7625bb6088caea1fa" }
 virgostars-events-generator = { git = "https://github.com/Cesare-ml/VirgoStars-Event-Ephemeris", rev = "d22ed69370d45a40b53f46e7625bb6088caea1fa" }
 virgostars-event-ephemeris = { git = "https://github.com/Cesare-ml/VirgoStars-Event-Ephemeris", rev = "d22ed69370d45a40b53f46e7625bb6088caea1fa" }

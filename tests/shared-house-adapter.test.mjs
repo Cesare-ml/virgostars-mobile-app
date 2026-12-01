@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {assembleSharedHouses, EXTRA_HOUSE_SYSTEM_IDS} from '../src/app/astro/shared-house-adapter.ts';
 import {HOUSE_SYSTEM_IDS, EXTRA_HOUSE_SYSTEM_IDS as CONTRACT_EXTRAS} from '../src/app/native/chart-calculation-contract.ts';
 
-const provider={id:'virgostars_ephemeris',engineVersion:'core-0.1.0-6835e00'};
+const provider={id:'virgostars_ephemeris',engineVersion:'core-0.1.0-28f4ce8'};
 const request={utcIso:'2000-01-01T12:00:00.000Z',latMicro:0,lngMicro:0};
 const fixture=()=>({julianDayUt:2451545,bodies:[{id:'Sun',declinationDeg:-23}],houses:[],unavailableBodies:[],
   unavailableHouseSystems:['egizia','placido','koch','regio-montano','porfirio'],

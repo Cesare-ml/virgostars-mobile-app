@@ -4463,11 +4463,6 @@ version = "0.1.0"
 source = "git+https://github.com/Cesare-ml/VirgoStars-Ephemeris?rev=28f4ce81fd5bf9a0434faec8fcb5aecdde378856#28f4ce81fd5bf9a0434faec8fcb5aecdde378856"
 
 [[package]]
-name = "virgostars-ephemeris-core"
-version = "0.1.0"
-source = "git+https://github.com/Cesare-ml/VirgoStars-Ephemeris?rev=6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa#6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa"
-
-[[package]]
 name = "virgostars-event-ephemeris"
 version = "0.1.0"
 source = "git+https://github.com/Cesare-ml/VirgoStars-Event-Ephemeris?rev=d22ed69370d45a40b53f46e7625bb6088caea1fa#d22ed69370d45a40b53f46e7625bb6088caea1fa"
@@ -4538,8 +4533,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "url",
- "virgostars-ephemeris-core 0.1.0 (git+https://github.com/Cesare-ml/VirgoStars-Ephemeris?rev=28f4ce81fd5bf9a0434faec8fcb5aecdde378856)",
- "virgostars-ephemeris-core 0.1.0 (git+https://github.com/Cesare-ml/VirgoStars-Ephemeris?rev=6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa)",
+ "virgostars-ephemeris-core",
  "virgostars-event-ephemeris",
  "virgostars-events-core",
  "virgostars-events-generator",

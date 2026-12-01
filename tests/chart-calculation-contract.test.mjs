@@ -137,7 +137,7 @@ test('browser preview, missing provider and native failures stay distinct and op
 
 function ephemerisResponse() {
   const raw=okResponse();
-  raw.provider={id:'virgostars_ephemeris',engineVersion:'core-0.1.0-6835e00'};
+  raw.provider={id:'virgostars_ephemeris',engineVersion:'core-0.1.0-28f4ce8'};
   raw.chart.julianDayUt=2451545;
   raw.chart.houses=[];
   raw.chart.unavailableHouseSystems=[...NATIVE_HOUSE_SYSTEM_IDS];
