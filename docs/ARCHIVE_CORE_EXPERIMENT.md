@@ -1,5 +1,13 @@
 # Android encrypted chart archive
 
+For the first Android release, account access and synchronization are out of
+scope. The local-only build accepts compatible schema-5 archives from prior
+experimental builds without downgrading them. Account-owned charts remain
+hidden without their profile, and linked or queued charts remain locked; other
+device-local records can be listed and edited. Nothing is deleted or reassigned.
+Synthetic tests cover this compatibility; a physical-device upgrade has not
+yet been verified.
+
 Status: **experimental, implemented on Android**; not a released or independently audited security product. iOS, accounts, profile isolation, synchronization, archive export and recovery are not implemented.
 
 The new-chart form always saves inputs (name, UTC instant, time zone, coordinates and optional place name) before calculation. If saving fails, calculation does not proceed. The record is kept even when calculation fails, and retrying the same failed calculation updates that record. The user can search saved names and places, update an opened record after confirmation, open or delete it with confirmation, and create a separate election chart at the navigated time. Comparison controls are temporarily hidden. Opening recalculates the chart, so compatible locally installed ephemeris data are required. A bounded, validated list/save/delete IPC contract is the only archive interface; it accepts no filesystem paths or legacy migration operation.

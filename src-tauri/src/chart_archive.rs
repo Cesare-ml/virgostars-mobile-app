@@ -207,8 +207,7 @@ const SCHEMA: &str = "CREATE TABLE saved_charts (
      ) STRICT;
      PRAGMA user_version = 1;";
 
-/// A v5 archive is never opened by older or non-write-sync builds. This table
-/// only marks records imported from an account; existing device-local records
+/// This table only marks records imported from an account; existing device-local records
 /// are not silently assigned to whichever user happens to sign in first.
 #[cfg(feature = "android-write-sync-experimental")]
 const OWNED_SCHEMA:&str="CREATE TABLE chart_account_ownership (
@@ -236,7 +235,7 @@ fn check_connection(connection: &Connection) -> Result<(), Failure> {
     match version {
         SCHEMA_VERSION => Ok(()),
         SYNC_SCHEMA_VERSION | DELETE_SCHEMA_VERSION | UPDATE_SCHEMA_VERSION
-        | OWNED_SCHEMA_VERSION if version != OWNED_SCHEMA_VERSION || cfg!(feature = "android-write-sync-experimental") => {
+        | OWNED_SCHEMA_VERSION => {
             // Never treat an unrelated/newer v2 database as our sync archive.
             connection.prepare("SELECT chart_id,profile_ref,mutation_id,payload_json FROM chart_sync_create_outbox LIMIT 0")
                 .and_then(|_| connection.prepare("SELECT chart_id,profile_ref,mutation_id,remote_sync_id,revision FROM chart_sync_create_links LIMIT 0"))
@@ -261,7 +260,7 @@ fn check_connection(connection: &Connection) -> Result<(), Failure> {
             Ok(())
         }
         // Written by a newer application: reading it with old rules could lose data.
-        newer if newer > UPDATE_SCHEMA_VERSION => Err("archive_newer"),
+        newer if newer > OWNED_SCHEMA_VERSION => Err("archive_newer"),
         _ => Err("archive_corrupt"),
     }
 }
@@ -823,10 +822,37 @@ mod tests {
 
     #[cfg(not(feature = "android-write-sync-experimental"))]
     #[test]
-    fn account_owned_schema_is_refused_when_write_sync_is_disabled() {
-        let connection=fresh_connection().unwrap();
-        connection.execute_batch("PRAGMA user_version=5;").unwrap();
-        assert_eq!(check_connection(&connection),Err("archive_newer"));
+    fn account_owned_schema_keeps_local_charts_accessible_without_account() {
+        const OWNER:&str="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        const ID_C:&str="33333333-3333-4333-8333-333333333333";
+        let archive=TempArchive::new("offline-v5");let keys=FakeKeyStore::empty();
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_A,"Local")),1).status,"ok");
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_B,"Owned")),2).status,"ok");
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_C,"Pending")),2).status,"ok");
+        {
+            let _guard=ARCHIVE_LOCK.lock().unwrap();let session=open_session(&archive.paths,&keys).unwrap();
+            session.connection.execute_batch("CREATE TABLE chart_sync_create_outbox(chart_id TEXT PRIMARY KEY,profile_ref TEXT,mutation_id TEXT,payload_json TEXT);\
+                CREATE TABLE chart_sync_create_links(chart_id TEXT PRIMARY KEY,profile_ref TEXT,mutation_id TEXT,remote_sync_id TEXT,revision TEXT);\
+                CREATE TABLE chart_sync_delete_outbox(chart_id TEXT PRIMARY KEY,profile_ref TEXT,remote_sync_id TEXT,mutation_id TEXT,chart_token TEXT,base_account_sync_id TEXT,state TEXT);\
+                CREATE TABLE chart_sync_update_outbox(chart_id TEXT PRIMARY KEY,profile_ref TEXT,remote_sync_id TEXT,mutation_id TEXT,baseline_json TEXT,target_json TEXT,chart_token TEXT,state TEXT);\
+                CREATE TABLE chart_account_ownership(chart_id TEXT PRIMARY KEY,profile_ref TEXT); PRAGMA user_version=5;").unwrap();
+            session.connection.execute("INSERT INTO chart_sync_create_links VALUES(?1,?2,'m','r','1')",params![ID_B,OWNER]).unwrap();
+            session.connection.execute("INSERT INTO chart_account_ownership VALUES(?1,?2)",params![ID_B,OWNER]).unwrap();
+            session.connection.execute("INSERT INTO chart_sync_create_outbox VALUES(?1,?2,'pending','{}')",params![ID_C,OWNER]).unwrap();
+            persist(&archive.paths,&keys,&session.connection).unwrap();
+        }
+        let listed=go(&archive,&keys,&list_request(),3);
+        assert_eq!(listed.status,"ok");assert_eq!(listed.charts.unwrap().iter().map(|c|c.id.as_str()).collect::<Vec<_>>(),[ID_A,ID_C]);
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_B,"Other")),4).status,"not_found");
+        assert_eq!(go(&archive,&keys,&delete_request(ID_B),4).status,"not_found");
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_C,"Changed")),4).status,"sync_locked");
+        assert_eq!(go(&archive,&keys,&delete_request(ID_C),4).status,"sync_locked");
+        assert_eq!(go(&archive,&keys,&save_request(record(ID_A,"Updated")),5).status,"ok");
+        let session=open_session(&archive.paths,&keys).unwrap();
+        assert_eq!(session.connection.query_row("SELECT name FROM saved_charts WHERE id=?1",[ID_B],|r|r.get::<_,String>(0)).unwrap(),"Owned");
+        assert_eq!(session.connection.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),5);
+        let invalid=fresh_connection().unwrap();invalid.execute_batch("PRAGMA user_version=5;").unwrap();
+        assert_eq!(check_connection(&invalid),Err("archive_corrupt"));
     }
 
     /// A plain SQLite archive of the first prototype, as it was written then.
