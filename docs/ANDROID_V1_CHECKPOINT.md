@@ -304,6 +304,9 @@ The affected chart is marked in the UI and the original operation remains
 queued: even a rejection of the latest attempt does not prove that an earlier
 request cannot still complete. Freeing online space can allow a later retry;
 there is no safe cancellation or general recovery for rejected creates yet.
+The Android create transport retains bounded JSON bodies only for the specific
+HTTP error statuses needed for this classification; other error bodies remain
+redacted. This has synthetic local HTTP coverage, not live-service validation.
 The report is profile-bound and calls
 out work for which the current session lacks permission. Passes are retried on
 connection/foreground and on a timer; they do not run while the app is closed.
