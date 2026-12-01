@@ -20,6 +20,22 @@ decision. These decisions do not record a completed test or establish the
 legal status of any asset. The requested account and synchronization work,
 working Android builds, and practical device testing remain in scope.
 
+## Private tester build — 1 December 2026
+
+An Android ARM64 debug APK was built locally from mobile source commit
+`425111202d5966d33011f818d8635b782340f215` with
+`android-write-sync-experimental` and the experimental account configuration.
+It includes the offline city catalog, moment shortcut and candidate App Link;
+its package is `it.virgostars.mobile`, minimum Android API 24. APK signature
+verification and package inspection passed; SHA-256:
+`17f8b95e708720ded78b0a807ea927c16ba343ddada3583edeae31da15ae2d23`.
+This is a debuggable, debug-signed private test artifact, not a release build.
+No device was connected and installation or runtime behavior was not verified
+in this session. DE441 and other optional data remain separately supplied.
+An online check for the debug certificate's public App Link association returned
+a non-JSON content type; account sign-in and sync are not ready for live testing.
+The APK is a local artifact and is not included in the repository.
+
 ## Implemented in this working tree
 
 - A fixed-star list can import a user-supplied Desktop-compatible catalogue and
