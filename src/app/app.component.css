@@ -245,6 +245,9 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .selected-star dl { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 16px; margin: 14px 0 0; font-size: 14px; }
 .selected-star dt { color: var(--muted); }
 .selected-star dd { margin: 0; text-align: right; }
+.star-interpretation { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.star-interpretation strong { color: var(--accent); font-size: 14px; }
+.star-interpretation p { margin: 6px 0 0; white-space: pre-line; font-size: 14px; }
 .fixed-stars > details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
 .fixed-stars ul { list-style: none; padding: 0; margin: 16px 0 0; }
 .fixed-stars li { padding: 10px 0; border-top: 1px solid var(--border); }

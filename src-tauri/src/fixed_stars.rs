@@ -9,7 +9,7 @@ pub(crate) struct FixedStarRecord {
     pub ra_deg:Option<f64>, pub dec_deg:Option<f64>, pub pm_ra_mas_year:Option<f64>,
     pub pm_dec_mas_year:Option<f64>, pub parallax_mas:Option<f64>, pub radial_velocity_km_s:Option<f64>,
     pub approximate_ecliptic:Option<ApproximateEcliptic>, pub constellation:Option<String>,
-    #[serde(default)] interpretations:std::collections::BTreeMap<String,String>,
+    #[serde(default)] pub interpretations:std::collections::BTreeMap<String,String>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
@@ -22,7 +22,8 @@ struct FixedStarCatalog {schema:String, provenance:String, stars:Vec<FixedStarRe
 #[serde(rename_all="camelCase")]
 pub(crate) struct FixedStar {pub id:u32, pub name:String, pub longitude_deg:f64, pub latitude_deg:f64,
     pub magnitude:Option<f64>, pub approximate:bool, pub constellation:Option<String>,
-    pub true_altitude_deg:Option<f64>, pub azimuth_south_west_deg:Option<f64>}
+    pub true_altitude_deg:Option<f64>, pub azimuth_south_west_deg:Option<f64>,
+    pub interpretations:std::collections::BTreeMap<String,String>}
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
 pub(crate) struct FixedStarResponse {pub protocol_version:u8, pub status:&'static str,
@@ -31,8 +32,7 @@ pub(crate) fn response(status:&'static str) -> FixedStarResponse {
     FixedStarResponse {protocol_version:1,status,catalog:"none",unavailable_count:0,stars:vec![]}
 }
 
-// Parser is adapted from VirgoStars Desktop; interpretations are validated but
-// deliberately not returned by the mobile IPC.
+// Parser and bounded interpretation data are adapted from VirgoStars Desktop.
 #[cfg(all(feature="virgostars-ephemeris", not(feature="swiss-ephemeris")))]
 pub(crate) fn parse_catalog(text:&str) -> Option<Vec<FixedStarRecord>> {
     let catalog:FixedStarCatalog=serde_json::from_str(text).ok()?;

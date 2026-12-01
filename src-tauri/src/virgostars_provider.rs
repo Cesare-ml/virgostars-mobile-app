@@ -304,7 +304,8 @@ pub(crate) fn fixed_stars(request:&ValidatedRequest) -> crate::fixed_stars::Fixe
                     stars.push(FixedStar{id:record.id,name:record.name,longitude_deg:pos.longitude_deg,latitude_deg:pos.latitude_deg,
                         magnitude:record.magnitude,approximate:approximate || omitted_deflection,constellation:record.constellation,
                         true_altitude_deg:horizontal.as_ref().map(|h|h.true_altitude_deg),
-                        azimuth_south_west_deg:horizontal.as_ref().map(|h|(h.azimuth_north_east_deg+180.0).rem_euclid(360.0))});
+                        azimuth_south_west_deg:horizontal.as_ref().map(|h|(h.azimuth_north_east_deg+180.0).rem_euclid(360.0)),
+                        interpretations:record.interpretations});
                 },
                 Err(_)=>unavailable+=1,
             }

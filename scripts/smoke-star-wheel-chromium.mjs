@@ -34,7 +34,7 @@ async function setup(page,legacyVersion=1) {
         const value=JSON.parse(localStorage.getItem(key)||'null');
         return {protocolVersion:1,status:'ok',ui:section==='ui'?value:null,chart:section==='chart'?value:null};
       }
-      if(command==='calculate_fixed_stars') return {protocolVersion:1,status:'ok',catalog:'catalog',unavailableCount:0,stars:Array.from({length:12},(_,i)=>({id:i+1,name:'Synthetic star '+i,longitudeDeg:i*30,latitudeDeg:0,magnitude:1,approximate:false,constellation:null,trueAltitudeDeg:25,azimuthSouthWestDeg:80}))};
+      if(command==='calculate_fixed_stars') return {protocolVersion:1,status:'ok',catalog:'catalog',unavailableCount:0,stars:Array.from({length:10},(_,i)=>({id:i+1,name:'Synthetic star '+i,longitudeDeg:i*31,latitudeDeg:0,magnitude:1,approximate:false,constellation:null,trueAltitudeDeg:25,azimuthSouthWestDeg:80,interpretations:Object.fromEntries(['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'].map(name=>[name,'Fictional Desktop interpretation']))}))};
       if(command==='calculate_chart') {
         const ids=['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'];
         const house=id=>({id,cuspsDeg:Array.from({length:12},(_,i)=>(100+i*30)%360),ascendantDeg:100,mcDeg:10,armcDeg:10,vertexDeg:200});
@@ -74,6 +74,7 @@ try {
   }
   assert.ok(touchHit,'A star marker must respond to touch');
   assert.match(await page.locator('.selected-star').innerText(),/Synthetic star/);
+  assert.match(await page.locator('.star-interpretation').first().innerText(),/Fictional Desktop interpretation/);
   await page.getByRole('button',{name:'Close star details'}).click();
   await canvas.scrollIntoViewIfNeeded();const dragBox=await canvas.boundingBox();
   await canvas.evaluate((el,p)=>{

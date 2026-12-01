@@ -1104,6 +1104,13 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.matchingFixedStars().slice(0,100).map(star=>({...fixedStarDisplay(star,cusps),contact:contacts.get(star.id)}));
   });
   readonly selectedFixedStar=computed(()=>this.displayedFixedStars().find(row=>row.star.id===this.selectedFixedStarId()) ?? null);
+  readonly selectedStarInterpretations=computed(()=>{
+    const selected=this.selectedFixedStar(),contact=selected?.contact,values=selected?.star.interpretations;
+    if(!contact || contact.kind!=='ready' || !values) return [];
+    const names=[...contact.conjunctions,...(contact.axis ? [contact.axis] : [])].map(name=>({name,projected:false}));
+    names.push(...contact.projectedConjunctions.map(name=>({name,projected:true})));
+    return names.filter(item=>Object.hasOwn(values,item.name) && values[item.name]).map(item=>({...item,text:values[item.name]}));
+  });
   readonly fixedStarsForWheel=computed(()=>this.showFixedStarsOnWheel() ? this.matchingFixedStars().slice(0,32)
     .map(star=>({id:star.id,longitude:star.longitudeDeg,magnitude:star.magnitude})) : []);
   async toggleStarsFromChart():Promise<void> {

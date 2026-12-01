@@ -99,6 +99,14 @@ try {
   const visible=await page.evaluate(()=>{const c=document.querySelector('vs-chart-wheel canvas').getBoundingClientRect(),n=document.querySelector('.sky-navigation').getBoundingClientRect(),bar=document.querySelector('.bottom-nav').getBoundingClientRect();return {canvasTop:c.top,canvasBottom:c.bottom,navigationBottom:n.bottom,barTop:bar.top};});
   assert.ok(visible.canvasTop>=0 && visible.canvasBottom<=visible.barTop && visible.navigationBottom<=visible.barTop,JSON.stringify(visible));
   const originalImage=await page.locator('vs-chart-wheel canvas').screenshot();
+  const resonator=page.locator('.solar-resonator');
+  assert.ok(await resonator.evaluate(img=>img.complete && img.naturalWidth>0),'solar resonator image should load');
+  const surface=page.locator('.chart-surface');
+  const withResonator=await surface.screenshot();
+  await resonator.evaluate(img=>img.style.visibility='hidden');
+  const withoutResonator=await surface.screenshot();
+  await resonator.evaluate(img=>img.style.visibility='visible');
+  assert.notDeepEqual(withResonator,withoutResonator,'solar resonator must be visible against the chart');
   const wheelPixels=await sharp(originalImage).removeAlpha().raw().toBuffer({resolveWithObject:true});
   let colouredOuterPixels=0;
   for(let y=0;y<wheelPixels.info.height;y++) for(let x=0;x<wheelPixels.info.width;x++) {
