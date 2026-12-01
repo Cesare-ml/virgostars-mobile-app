@@ -65,14 +65,13 @@
                 <button type="button" class="secondary" (click)="arabicWheelRequest.set(null)">{{ locale() === 'it' ? 'Chiudi proiezione parte araba' : 'Close Arabic part projection' }}</button>
               </section>
             }
-            <section class="settings-card comparison-card" [attr.aria-label]="locale() === 'it' ? 'Confronta temi' : 'Compare charts'">
-              <h2>{{ locale() === 'it' ? 'Confronta temi' : 'Compare charts' }}</h2>
-              <div class="comparison-modes" role="group" [attr.aria-label]="locale() === 'it' ? 'Tipo di confronto' : 'Comparison mode'">
+            <div class="comparison-modes" role="group" [attr.aria-label]="locale() === 'it' ? 'Tipo di confronto' : 'Comparison mode'">
               <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'natal'" (click)="setMode('natal')">{{ locale() === 'it' ? 'Tema' : 'Chart' }}</button>
               <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
               <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
-              </div>
-              @if (mode() === 'transits' || mode() === 'synastry') {
+            </div>
+            @if (mode() === 'transits' || mode() === 'synastry') {
+              <section class="settings-card comparison-details" [attr.aria-label]="locale() === 'it' ? 'Opzioni confronto' : 'Comparison options'">
                 @if (mode() === 'transits') { <button type="button" class="secondary" [disabled]="overlayBusy() || calculating()" (click)="currentSky()">{{ locale() === 'it' ? 'Usa cielo attuale' : 'Use current sky' }}</button> }
                 @if (runtime() === 'ios') {
                   <label>{{ locale() === 'it' ? 'Tema temporaneo di confronto' : 'Temporary comparison chart' }} <select [disabled]="overlayBusy() || calculating()" [value]="overlay()?.sessionId ?? ''" (change)="selectOverlay($any($event.target).value)"><option value="">{{ locale() === 'it' ? 'Seleziona un tema' : 'Select a chart' }}</option>@for (chart of sessionCharts(); track chart.id) { <option [value]="chart.id" [disabled]="sessionChartOutdated(chart)">{{ chart.name }}{{ sessionChartOutdated(chart) ? (locale() === 'it' ? ' (da ricalcolare)' : ' (recalculate)') : '' }}</option> }</select></label>
@@ -85,8 +84,8 @@
                 @else { <p>{{ locale() === 'it' ? 'Seleziona un tema di confronto.' : 'Select a comparison chart.' }}</p> }
                 @if (mode() === 'synastry' && overlay() && effectiveHouse() && effectiveHouse() !== selectedHouse()) { <p role="status">{{ locale() === 'it' ? 'Sistema comune usato per la sinastria' : 'Common house system used for synastry' }}: {{ effectiveHouse() }}</p> }
                 @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Calcolo del confronto non disponibile.' : 'Comparison calculation unavailable.' }}</p> }
-              }
-            </section>
+              </section>
+            }
           }
           @if (chartPanel() === 'chart') {
             <div class="chart-tools"><button type="button" class="secondary star-tool" [disabled]="fixedStarsBusy() || chartDataOutdated() || mode() !== 'natal'" [attr.aria-pressed]="showFixedStarsOnWheel()" (click)="toggleStarsFromChart()"><span aria-hidden="true">✦</span> {{ locale() === 'it' ? 'Stelle fisse' : 'Fixed stars' }}</button>@if (fixedStarsBusy()) { <span role="status">{{ locale() === 'it' ? 'Calcolo…' : 'Calculating…' }}</span> }</div>
