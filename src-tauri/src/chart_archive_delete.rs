@@ -129,23 +129,31 @@ fn finish(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart_id:&str,pend
 fn cancel_conflict(paths:&ArchivePaths,keys:&dyn KeyStore,profile:&str,chart_id:&str)->Result<(),Failure> {
     if !valid_id(profile)||!valid_id(chart_id) {return Err("invalid_request");}
     let _guard=ARCHIVE_LOCK.lock().unwrap_or_else(|p|p.into_inner());
-    let session=open_session(paths,keys)?;
-    let version:i64=session.connection.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
-    if version==SYNC_SCHEMA_VERSION {
-        let linked:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
-        return if linked {Ok(())} else {Err("sync_conflict")};
+    let mut session=open_session(paths,keys)?;
+    let tx=session.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e|classify(&e))?;
+    let version:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if !(SYNC_SCHEMA_VERSION..=OWNED_SCHEMA_VERSION).contains(&version) {return Err("sync_conflict");}
+    let linked:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
+    if !linked {return Err("sync_conflict");}
+    let create:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_outbox WHERE chart_id=?1)",[chart_id],|r|r.get(0)).map_err(|e|classify(&e))?;
+    let updating=version>=UPDATE_SCHEMA_VERSION && tx.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_update_outbox WHERE chart_id=?1)",[chart_id],|r|r.get::<_,bool>(0)).map_err(|e|classify(&e))?;
+    if create || updating {return Err("sync_conflict");}
+    if version>=DELETE_SCHEMA_VERSION {
+        let existing:Option<(String,String)>=tx.query_row("SELECT profile_ref,state FROM chart_sync_delete_outbox WHERE chart_id=?1",[chart_id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|classify(&e))?;
+        if let Some((owner,state))=existing {
+            if owner!=profile {return Err("sync_conflict");}
+            if state!="conflict" {return Err("sync_unconfirmed");}
+            let removed=tx.execute("DELETE FROM chart_sync_delete_outbox WHERE chart_id=?1 AND profile_ref=?2 AND state='conflict'",params![chart_id,profile]).map_err(|e|classify(&e))?;
+            if removed!=1 {return Err("sync_conflict");}
+        }
     }
-    if version!=DELETE_SCHEMA_VERSION && version!=UPDATE_SCHEMA_VERSION && version!=OWNED_SCHEMA_VERSION {return Err("sync_conflict");}
-    let existing:Option<String>=session.connection.query_row("SELECT state FROM chart_sync_delete_outbox WHERE chart_id=?1 AND profile_ref=?2",params![chart_id,profile],|r|r.get(0)).optional().map_err(|e|classify(&e))?;
-    if existing.is_none() {
-        let linked:bool=session.connection.query_row("SELECT EXISTS(SELECT 1 FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2)",params![chart_id,profile],|r|r.get(0)).map_err(|e|classify(&e))?;
-        return if linked {Ok(())} else {Err("sync_conflict")};
-    }
-    if existing.as_deref()!=Some("conflict") {return Err("sync_unconfirmed");}
-    let removed=session.connection.execute("DELETE FROM chart_sync_delete_outbox WHERE chart_id=?1 AND profile_ref=?2 AND state='conflict'",
-        params![chart_id,profile]).map_err(|e|classify(&e))?;
+    // A preflight rejection has no outbox row. A confirmed conflict does; in
+    // either case preserve the record as a device-local, unlinked copy.
+    if version==OWNED_SCHEMA_VERSION {tx.execute("DELETE FROM chart_account_ownership WHERE chart_id=?1 AND profile_ref=?2",params![chart_id,profile]).map_err(|e|classify(&e))?;}
+    let removed=tx.execute("DELETE FROM chart_sync_create_links WHERE chart_id=?1 AND profile_ref=?2",params![chart_id,profile]).map_err(|e|classify(&e))?;
     if removed!=1 {return Err("sync_conflict");}
-    persist(paths,keys,&session.connection)
+    tx.commit().map_err(|e|classify(&e))?;
+    persist(paths,keys,&session.connection).map_err(|_|"sync_unconfirmed")
 }
 
 #[cfg(feature="android-write-sync-experimental")]
@@ -310,7 +318,9 @@ mod tests {
         assert_eq!(context(&f.paths,&f.keys,PROFILE,&f.chart).unwrap().1.unwrap().state,"conflict");
         assert_eq!(cancel_conflict(&f.paths,&f.keys,OTHER,LOCAL),Err("sync_conflict"));
         assert_eq!(keep_conflict_for_session(&f.paths,&f.keys,&session,LOCAL,now),Ok(()));
-        assert!(context(&f.paths,&f.keys,PROFILE,&f.chart).unwrap().1.is_none());
+        assert!(matches!(context(&f.paths,&f.keys,PROFILE,&f.chart),Err("not_linked")));
+        let list=ArchiveRequestV1{protocol_version:1,operation:"list".into(),chart:None,id:None};
+        assert_eq!(handle(&f.paths,&f.keys,&list,2).charts.unwrap().len(),1);
     }
     #[test]
     fn stale_or_malformed_preparation_never_queues_or_deletes() {
@@ -331,5 +341,39 @@ mod tests {
         assert_eq!(fs::read(&f.paths.sealed).unwrap(),before);
         fs::remove_dir(&f.paths.staging).unwrap();
         assert!(context(&f.paths,&f.keys,PROFILE,&f.chart).unwrap().1.is_some());
+    }
+    #[test]
+    fn keep_after_preflight_rejection_detaches_owned_chart_atomically() {
+        let f=Fixture::new();let server=Server{calls:RefCell::new(vec![]),mode:Cell::new(3)};let now=Instant::now();let session=session(&server,now);
+        {let _guard=ARCHIVE_LOCK.lock().unwrap();let archive=open_session(&f.paths,&f.keys).unwrap();
+         archive.connection.execute_batch(DELETE_SCHEMA).unwrap();
+         archive.connection.execute_batch(super::super::chart_archive_update::UPDATE_SCHEMA).unwrap();
+         archive.connection.execute_batch(OWNED_SCHEMA).unwrap();
+         archive.connection.execute("INSERT INTO chart_account_ownership VALUES(?1,?2)",params![LOCAL,PROFILE]).unwrap();
+         persist(&f.paths,&f.keys,&archive.connection).unwrap();}
+        assert_eq!(delete_for_session(&f.paths,&f.keys,&session,&server,&f.chart,&f.baseline,||now),Err("sync_conflict"));
+        assert_eq!(cancel_conflict(&f.paths,&f.keys,OTHER,LOCAL),Err("sync_conflict"));
+        let before=fs::read(&f.paths.sealed).unwrap();fs::create_dir(&f.paths.staging).unwrap();
+        assert_eq!(keep_conflict_for_session(&f.paths,&f.keys,&session,LOCAL,now),Err("sync_unconfirmed"));
+        assert_eq!(fs::read(&f.paths.sealed).unwrap(),before);
+        fs::remove_dir(&f.paths.staging).unwrap();
+        assert_eq!(keep_conflict_for_session(&f.paths,&f.keys,&session,LOCAL,now),Ok(()));
+        assert!(matches!(context(&f.paths,&f.keys,PROFILE,&f.chart),Err("not_linked")));
+        let list=ArchiveRequestV1{protocol_version:1,operation:"list".into(),chart:None,id:None};
+        let result=handle(&f.paths,&f.keys,&list,2);assert_eq!(result.charts.unwrap().len(),1);
+        assert_eq!(server.calls.borrow().len(),1);
+    }
+    #[test]
+    fn keep_refuses_to_detach_a_chart_with_pending_update() {
+        let f=Fixture::new();
+        {let _guard=ARCHIVE_LOCK.lock().unwrap();let archive=open_session(&f.paths,&f.keys).unwrap();
+         archive.connection.execute_batch(DELETE_SCHEMA).unwrap();
+         archive.connection.execute_batch(super::super::chart_archive_update::UPDATE_SCHEMA).unwrap();
+         archive.connection.execute("INSERT INTO chart_sync_update_outbox VALUES(?1,?2,?3,?4,'{}','{}',NULL,'pending')",params![LOCAL,PROFILE,REMOTE,MUTATION]).unwrap();
+         persist(&f.paths,&f.keys,&archive.connection).unwrap();}
+        assert_eq!(cancel_conflict(&f.paths,&f.keys,PROFILE,LOCAL),Err("sync_conflict"));
+        let _guard=ARCHIVE_LOCK.lock().unwrap();let archive=open_session(&f.paths,&f.keys).unwrap();
+        let count:i64=archive.connection.query_row("SELECT COUNT(*) FROM chart_sync_create_links WHERE chart_id=?1",[LOCAL],|r|r.get(0)).unwrap();
+        assert_eq!(count,1);
     }
 }

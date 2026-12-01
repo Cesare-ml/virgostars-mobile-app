@@ -280,6 +280,14 @@ field, a non-default classification or the account-chart designation is present.
 Checked deletion otherwise removes the complete online chart. A full baseline or
 another verified concurrency mechanism is required before production deletion.
 
+When a checked deletion is rejected or has a confirmed conflict, the user can
+confirm keeping a separate device-local copy. The native transaction removes
+the conflict, account link and ownership marker together while retaining the
+chart; a pending or unconfirmed deletion cannot be discarded this way. The
+operation does not change the online chart, which may be imported separately on
+a later pass if it still exists. A lost local acknowledgement is reported as unconfirmed. This path is
+locally tested and has not been validated on a device or live service.
+
 While a verified account session is active and the app is in the foreground, a
 bounded reconciliation pass retries persisted creates, updates and prepared
 deletions before refreshing the remote snapshot. It uses the original encrypted
