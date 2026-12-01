@@ -4,9 +4,11 @@ import type {AccountTransport} from './account-contract';
 
 export type AccountCreateRequest=Readonly<{chart:ChartRecordV1;payload:AccountChartCreate}>;
 export type AccountCreateStatus='available'|'not_available'|'created'|'authorization'|'sync_conflict'|'sync_unconfirmed'|
-  'invalid_request'|'archive_locked'|'archive_full'|'archive_corrupt'|'archive_newer'|'archive_unavailable'|'unavailable';
+  'invalid_request'|'archive_locked'|'archive_full'|'archive_corrupt'|'archive_newer'|'archive_unavailable'|'unavailable'|
+  'create_archive_full'|'create_invalid_request'|'create_mutation_conflict'|'create_write_scope_required'|'create_rate_limited';
 const statuses:readonly string[]=['available','not_available','created','authorization','sync_conflict','sync_unconfirmed',
-  'invalid_request','archive_locked','archive_full','archive_corrupt','archive_newer','archive_unavailable','unavailable'];
+  'invalid_request','archive_locked','archive_full','archive_corrupt','archive_newer','archive_unavailable','unavailable',
+  'create_archive_full','create_invalid_request','create_mutation_conflict','create_write_scope_required','create_rate_limited'];
 
 /** An invalid or lost response after a write is always unconfirmed. */
 export async function requestAccountCreate(transport:AccountTransport,request:AccountCreateRequest|null):Promise<AccountCreateStatus> {

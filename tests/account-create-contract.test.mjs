@@ -10,6 +10,7 @@ test('create passes only a typed request and treats a lost reply as unconfirmed'
   assert.deepEqual(calls,[['account_create',{request}]]);
   assert.equal(await requestAccountCreate({...native,invoke:async()=>{throw Error('private');}},request),'sync_unconfirmed');
   assert.equal(await requestAccountCreate({...native,invoke:async()=>({version:1,status:'created',extra:true})},request),'sync_unconfirmed');
+  assert.equal(await requestAccountCreate({...native,invoke:async()=>({version:1,status:'create_archive_full'})},request),'create_archive_full');
 });
 test('capability probe cannot claim availability from a malformed response',async()=>{
   const native=status=>({isNative:()=>true,invoke:async()=>({version:1,status})});

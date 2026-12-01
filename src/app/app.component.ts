@@ -4,7 +4,7 @@ import {accountCreate,accountDelete,accountOperation,accountUpdate,accountReconc
 import type {AccountUpdateStatus} from './native/account-update-contract';
 import type {InboundConflict} from './native/account-inbound-contract';
 import type {AccountImportIssue} from './native/account-import-contract';
-import {updateConflictList,type SyncConflict} from './native/account-reconcile-contract';
+import {updateConflictList,isCreateIssueReason,type SyncConflict,type CreateIssue,type CreateIssueReason} from './native/account-reconcile-contract';
 import type {ConflictView} from './native/account-conflict-contract';
 import {planAccountChartCreate} from './astro/account-chart-create';
 import {planConflictMerge,type ConflictChoice} from './astro/account-conflict-merge';
@@ -132,6 +132,7 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly accountCanManage=signal(false);
   readonly pendingAccountCreate=signal<string|null>(null);
   readonly accountCreateNotice=signal('');
+  readonly accountCreateIssues=signal<readonly CreateIssue[]>([]);
   readonly accountUpdateNotice=signal('');
   readonly accountSyncNotice=signal('');
   readonly accountInboundNotice=signal('');
@@ -197,7 +198,7 @@ export class AppComponent implements OnInit, OnDestroy {
       queue.close();this.formDraftQueue=null;this.formDraftSource=null;
     }
     const epoch=++this.accountEpoch;this.accountBusy.set(true);this.accountError.set(null);
-    if(operation==='begin' || operation==='resume' || operation==='close') {this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.pendingKeepDelete.set(null);}
+    if(operation==='begin' || operation==='resume' || operation==='close') {this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.pendingKeepDelete.set(null);this.accountCreateIssues.set([]);}
     if(operation==='close' || operation==='sync') {this.accountCharts.set([]);this.accountSynced.set(false);this.pendingAccountAmbiguity.set(null);this.accountChartError.set(null);}
     if(operation==='close') {this.clearOwnedArchiveView();this.clearAccountView();}
     if(operation==='close') {this.clearAccountSyncTimer();this.accountCanCreate.set(false);this.accountCanManage.set(false);this.pendingAccountCreate.set(null);this.pendingAccountDelete.set(null);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.accountCreateNotice.set('');this.accountDeleteNotice.set('');this.accountUpdateNotice.set('');this.accountSyncNotice.set('');this.accountInboundNotice.set('');this.accountInboundConflicts.set([]);this.accountImportNotice.set('');this.accountImportIssues.set([]);}
@@ -207,6 +208,11 @@ export class AppComponent implements OnInit, OnDestroy {
         if(this.destroyed || epoch!==this.accountEpoch) return;
         if(reconciliation.kind==='ready') {
           const report=reconciliation.report,it=this.locale()==='it';
+          this.accountCreateIssues.update(items=>{
+            const remaining=new Map(items.filter(item=>!report.completedIds.includes(item.chartId)).map(item=>[item.chartId,item]));
+            if(report.createIssue) remaining.set(report.createIssue.chartId,report.createIssue);
+            return [...remaining.values()];
+          });
           this.accountNextDelay=report.interrupted ? 60_000 : report.pending ? 45_000 : 300_000;
           const update=report.conflicts.find(item=>item.kind==='update'),deletion=report.conflicts.find(item=>item.kind==='delete');
           this.accountConflicts.set(report.conflicts);
@@ -221,11 +227,11 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       const result=await accountOperation(operation);
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result.kind==='not_available') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.accountImportNotice.set('');this.accountImportIssues.set([]);this.suspendAccountForm();this.accountSavedForm.set(null);this.clearOwnedArchiveView();this.clearAccountView();return;}
+      if(result.kind==='not_available') {this.accountCreateIssues.set([]);this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('not_available');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.accountImportNotice.set('');this.accountImportIssues.set([]);this.suspendAccountForm();this.accountSavedForm.set(null);this.clearOwnedArchiveView();this.clearAccountView();return;}
       if(result.kind==='failure') {
         this.accountError.set(result.reason);
         if(operation==='sync') this.clearAccountView();
-        if(result.reason==='authorization' || result.reason==='denied') {this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.accountImportNotice.set('');this.accountImportIssues.set([]);this.suspendAccountForm();this.accountSavedForm.set(null);this.clearOwnedArchiveView();this.clearAccountView();}
+        if(result.reason==='authorization' || result.reason==='denied') {this.accountCreateIssues.set([]);this.accountCanCreate.set(false);this.accountCanManage.set(false);this.accountState.set('idle');this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.accountImportNotice.set('');this.accountImportIssues.set([]);this.suspendAccountForm();this.accountSavedForm.set(null);this.clearOwnedArchiveView();this.clearAccountView();}
         return;
       }
       this.accountState.set(result.status==='synced'?'connected':result.status);
@@ -292,7 +298,7 @@ export class AppComponent implements OnInit, OnDestroy {
         } else {this.accountImportNotice.set('');this.accountImportIssues.set([]);}
         this.accountSynced.set(true);
       }
-      else if(result.status!=='connected') {this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.accountImportNotice.set('');this.accountImportIssues.set([]);this.suspendAccountForm();this.accountSavedForm.set(null);this.clearOwnedArchiveView();this.clearAccountView();}
+      else if(result.status!=='connected') {this.accountCreateIssues.set([]);this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflicts.set([]);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.accountInboundConflicts.set([]);this.accountInboundNotice.set('');this.accountImportNotice.set('');this.accountImportIssues.set([]);this.suspendAccountForm();this.accountSavedForm.set(null);this.clearOwnedArchiveView();this.clearAccountView();}
       if(result.status==='connected' && operation!=='sync') this.scheduleAccountSync(1000);
       if(result.status==='resume_available' && (operation==='status' || operation==='sync') && !document.hidden) queueMicrotask(()=>{
         if(!this.destroyed && !document.hidden && this.accountState()==='resume_available' && !this.accountBusy()) void this.accountAction('resume');
@@ -320,13 +326,26 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const result=await accountCreate({chart:{id,name,utcIso,timeZone,latMicro,lngMicro,placeName},payload:plan.payload});
       if(this.destroyed || epoch!==this.accountEpoch) return;
-      if(result==='created') {this.pendingAccountCreate.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
+      if(result==='created') {this.accountCreateIssues.update(items=>items.filter(item=>item.chartId!==id));this.pendingAccountCreate.set(null);this.accountSynced.set(false);this.accountCharts.set([]);
         this.accountCreateNotice.set(it?'Tema inviato. Aggiorna i temi dell’account per visualizzarlo.':'Chart sent. Refresh account charts to see it.');}
+      else if(isCreateIssueReason(result)) {this.accountCreateIssues.update(items=>[...items.filter(item=>item.chartId!==id),{chartId:id,reason:result}]);this.accountCreateNotice.set(this.createIssueMessage(result));}
       else if(result==='sync_unconfirmed') this.accountCreateNotice.set(it?'Invio non confermato. Riprova: verrà riutilizzata la stessa operazione.':'Upload unconfirmed. Retry to reuse the same operation.');
       else if(result==='sync_conflict') this.accountCreateNotice.set(it?'Il tema è cambiato oppure è già collegato. Ricarica l’archivio.':'The chart changed or is already linked. Reload the archive.');
       else if(result==='authorization') {this.accountCanCreate.set(false);this.accountCreateNotice.set(it?'Permesso di creazione non disponibile: ricollega l’account.':'Creation permission unavailable; reconnect the account.');}
       else this.accountCreateNotice.set(it?'Impossibile inviare il tema. Controlla la connessione e riprova.':'Unable to upload the chart. Check the connection and retry.');
     } finally {if(!this.destroyed && epoch===this.accountEpoch) {this.accountBusy.set(false);this.wakeAccountSync();}}
+  }
+  createIssue(id:string):CreateIssue|undefined {return this.accountCreateIssues().find(item=>item.chartId===id);}
+  createIssueMessage(reason:CreateIssueReason):string {
+    const it=this.locale()==='it';
+    const prefix=it?'L’ultimo tentativo non è stato accettato. L’operazione resta in attesa. ':'The latest attempt was rejected. The operation remains pending. ';
+    switch(reason) {
+      case 'create_archive_full':return prefix+(it?'Libera spazio nell’archivio online per riprovare.':'Free space in the online archive to retry.');
+      case 'create_write_scope_required':return prefix+(it?'Verifica i permessi di scrittura dell’account.':'Check the account write permissions.');
+      case 'create_rate_limited':return prefix+(it?'Troppi tentativi: sarà riprovata più tardi.':'Too many attempts: it will retry later.');
+      case 'create_invalid_request':return prefix+(it?'I dati non sono stati accettati dal servizio.':'The service did not accept the chart data.');
+      case 'create_mutation_conflict':return prefix+(it?'Serve assistenza per verificare l’operazione.':'Support is needed to verify the operation.');
+    }
   }
   async deleteAccountChart(chart:SavedChartV1):Promise<void> {
     if(this.accountBusy() || this.archiveBusy() || !this.accountCanManage() || this.accountState()!=='connected' ||
@@ -1256,7 +1275,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private liveSkyGeneration = 0;
   private destroyed = false;
   private readonly onVisibilityChange = (): void => {
-    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.suspendAccountForm();this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.pendingKeepDelete.set(null);this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.accountImportNotice.set('');this.accountImportIssues.set([]);this.clearOwnedArchiveView();this.clearAccountView();}
+    if (document.hidden) {this.clearAccountSyncTimer();this.pauseLiveSky();this.stopSkyHold();this.suspendAccountForm();this.accountSavedForm.set(null);this.pendingDiscardForm.set(false);this.pendingKeepDelete.set(null);this.accountCreateIssues.set([]);this.accountCharts.set([]);this.accountSynced.set(false);this.accountConflictReview.set(null);this.pendingAcceptRemote.set(null);this.pendingConflictMerge.set(null);this.pendingKeepMissing.set(null);this.pendingAccountAmbiguity.set(null);this.accountImportNotice.set('');this.accountImportIssues.set([]);this.clearOwnedArchiveView();this.clearAccountView();}
     else {if(this.accountState()==='pending' || this.accountState()==='connected' || this.accountState()==='resume_available') void this.accountAction('status');void this.refreshMoment();}
   };
   readonly pendingSkyStep = signal<PendingSkyStep | null>(null);

@@ -19,12 +19,25 @@ pub(crate) trait CreateTransport {
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 struct CreateReply { contract_version:u8, status:String, sync_id:String, revision:String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateError { error:String }
 
 fn verified_reply(response:CreateResponse) -> Result<(String,String),Failure> {
     let body=Zeroizing::new(response.body);
     if body.is_empty() || body.len()>MAX_CREATE_RESPONSE { return Err("sync_unconfirmed"); }
     let content_type=response.content_type.to_ascii_lowercase();
     if content_type!="application/json" && content_type!="application/json; charset=utf-8" { return Err("sync_unconfirmed"); }
+    if let Ok(error)=serde_json::from_slice::<CreateError>(&body) {
+        return Err(match (response.status,error.error.as_str()) {
+            (409,"archive_full")=>"create_archive_full",
+            (400,"invalid_request")=>"create_invalid_request",
+            (409,"mutation_conflict")=>"create_mutation_conflict",
+            (403,"write_scope_required")=>"create_write_scope_required",
+            (429,"rate_limited")=>"create_rate_limited",
+            _=>"sync_unconfirmed",
+        });
+    }
     let reply:CreateReply=serde_json::from_slice(&body).map_err(|_| "sync_unconfirmed")?;
     if reply.contract_version!=1 || !matches!((response.status,reply.status.as_str()),(201,"created")|(200,"replayed"))
         || !valid_id(&reply.sync_id) || reply.revision.starts_with('0')
@@ -180,8 +193,9 @@ pub(crate) fn send_pending<T:CreateTransport + crate::android_connected_session:
     let body=Zeroizing::new(serde_json::to_string(&payload).map_err(|_| "archive_corrupt")?);
     let response=transport.post_create(CREATE_ENDPOINT,session.bearer(),&body,CREATE_TIMEOUT,MAX_CREATE_RESPONSE)
         .map_err(|_| "sync_unconfirmed")?;
-    let (remote,revision)=verified_reply(response)?;
+    let result=verified_reply(response);
     crate::android_connected_session::revalidate(transport,session,&now).map_err(|_| "sync_unconfirmed")?;
+    let (remote,revision)=result?;
     acknowledge(paths,keys,profile,chart_id,&payload.mutation_id,&remote,&revision)
 }
 
@@ -290,6 +304,12 @@ mod tests {
             (201,created.replace("\"revision\":\"1\"","\"revision\":\"1\",\"extra\":true")),(403,created.clone())] {
             assert!(verified_reply(response(status,&body)).is_err());
         }
+        for (status,body,expected) in [(409,r#"{"error":"archive_full"}"#,"create_archive_full"),
+            (400,r#"{"error":"invalid_request"}"#,"create_invalid_request"),(409,r#"{"error":"mutation_conflict"}"#,"create_mutation_conflict"),
+            (403,r#"{"error":"write_scope_required"}"#,"create_write_scope_required"),(429,r#"{"error":"rate_limited"}"#,"create_rate_limited"),
+            (400,r#"{"error":"archive_full"}"#,"sync_unconfirmed"),(409,r#"{"error":"archive_full","extra":true}"#,"sync_unconfirmed")] {
+            assert_eq!(verified_reply(response(status,body)),Err(expected));
+        }
     }
 
     #[cfg(feature="android-write-sync-experimental")]
@@ -309,6 +329,7 @@ mod tests {
             fn post_create(&self,endpoint:&str,_:&str,body:&str,_:Duration,_:usize)->Result<CreateResponse,()> {
                 assert_eq!(endpoint,CREATE_ENDPOINT); self.bodies.borrow_mut().push(body.to_owned());
                 if self.mode.get()==0 { return Err(()); }
+                if self.mode.get()==3 { return Ok(CreateResponse{status:409,content_type:"application/json".into(),body:br#"{"error":"archive_full"}"#.to_vec()}); }
                 if self.mode.get()==1 { self.active.set(false); }
                 Ok(CreateResponse{status:200,content_type:"application/json".into(),
                     body:format!(r#"{{"contractVersion":1,"status":"replayed","syncId":"{REMOTE}","revision":"1"}}"#).into_bytes()})
@@ -322,12 +343,15 @@ mod tests {
         assert!(transport.bodies.borrow().is_empty());
         assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Err("sync_unconfirmed"));
         assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_some());
+        transport.mode.set(3);
+        assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Err("create_archive_full"));
+        assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_some());
         transport.mode.set(1);
         assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Err("sync_unconfirmed"));
         assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_some());
         transport.active.set(true); transport.mode.set(2);
         assert_eq!(send_pending(&f.paths,&f.keys,&session,&transport,CHART,||now),Ok(()));
         assert!(pending(&f.paths,&f.keys,PROFILE,CHART).unwrap().is_none());
-        let bodies=transport.bodies.borrow(); assert_eq!(bodies.len(),3); assert!(bodies.iter().all(|body|body==&bodies[0]));
+        let bodies=transport.bodies.borrow(); assert_eq!(bodies.len(),4); assert!(bodies.iter().all(|body|body==&bodies[0]));
     }
 }

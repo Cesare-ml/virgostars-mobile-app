@@ -298,6 +298,12 @@ after each attempted operation, so a repeatedly uncertain request does not
 starve unrelated queued writes. A pass still stops on an uncertain response;
 later passes replay the original durable mutation rather than inventing a new
 one. The cursor is not persisted and a restart may start the scan over.
+Exact, bounded creation responses can identify a full online archive, rejected
+data, a mutation conflict, insufficient write permission or rate limiting.
+The affected chart is marked in the UI and the original operation remains
+queued: even a rejection of the latest attempt does not prove that an earlier
+request cannot still complete. Freeing online space can allow a later retry;
+there is no safe cancellation or general recovery for rejected creates yet.
 The report is profile-bound and calls
 out work for which the current session lacks permission. Passes are retried on
 connection/foreground and on a timer; they do not run while the app is closed.
