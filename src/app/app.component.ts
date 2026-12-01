@@ -53,7 +53,8 @@ import {acknowledgeMoment,peekMoment,type MomentCapture} from './native/moment-s
 import {prepareAccountChart} from './astro/account-chart';
 
 type Tab = 'chart' | 'new-chart' | 'archive' | 'settings';
-type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'tools';
+type ChartPanel = 'chart' | 'latitude' | 'planets' | 'aspects' | 'elements' | 'kleroi' | 'dodecatemoria' | 'tools';
+type NavigationState = {tab:Tab; panel:ChartPanel; setting:SettingsPage|null; depth:number};
 type Locale = 'it' | 'en';
 type RuntimeInfo = { platform: string; mode: string; schema_version: number };
 type ChartPlace = {zone: string; latitude: string; longitude: string; label: string};
@@ -1047,6 +1048,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   readonly fixedStarsBusy=signal(false);
   readonly showFixedStarsOnWheel=signal(false);
+  readonly selectedFixedStarId=signal<number|null>(null);
   readonly fixedStarSearch=signal('');
   readonly fixedStarMagnitudeLimit=signal<number|null>(null);
   readonly fixedStarsIncludeUnknownMagnitude=signal(true);
@@ -1101,8 +1103,14 @@ export class AppComponent implements OnInit, OnDestroy {
     const contacts=this.fixedStarContacts();
     return this.matchingFixedStars().slice(0,100).map(star=>({...fixedStarDisplay(star,cusps),contact:contacts.get(star.id)}));
   });
+  readonly selectedFixedStar=computed(()=>this.displayedFixedStars().find(row=>row.star.id===this.selectedFixedStarId()) ?? null);
   readonly fixedStarsForWheel=computed(()=>this.showFixedStarsOnWheel() ? this.matchingFixedStars().slice(0,32)
     .map(star=>({id:star.id,longitude:star.longitudeDeg,magnitude:star.magnitude})) : []);
+  async toggleStarsFromChart():Promise<void> {
+    if(this.showFixedStarsOnWheel()) {this.showFixedStarsOnWheel.set(false);this.selectedFixedStarId.set(null);return;}
+    if(this.fixedStarsResult()?.kind!=='ready') await this.loadFixedStars();
+    if(this.fixedStarsResult()?.kind==='ready') this.showFixedStarsOnWheel.set(true);
+  }
   async loadFixedStars():Promise<void> {
     this.pauseLiveSky();
     const chart=this.chartResult(),utcIso=this.chartUtc(),place=this.chartPlace,generation=this.startupGeneration;
@@ -1809,10 +1817,54 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly runtime = signal<string | null>(null);
   readonly navTabs: readonly ('chart'|'archive'|'settings')[] = ['chart', 'archive', 'settings'];
   readonly settingsPage=signal<SettingsPage|null>(null);
+  private readonly navigationReady=signal(false);
+  private restoringNavigation=false;
+  private navigationState:NavigationState={tab:'chart',panel:'chart',setting:null,depth:0};
+  private readonly navigationEffect=effect(()=>{
+    const ready=this.navigationReady(), tab=this.tab(), panel=this.chartPanel(), setting=this.settingsPage();
+    if(!ready || this.restoringNavigation) return;
+    const current=this.navigationState;
+    if(tab===current.tab && panel===current.panel && setting===current.setting) return;
+    this.navigationState={tab,panel,setting,depth:current.depth+1};
+    window.history.pushState({virgoNavigation:this.navigationState},'');
+  });
+  private readonly onNavigationPop=(event:PopStateEvent):void=>{
+    const target=event.state?.virgoNavigation as NavigationState|undefined;
+    if(!target || !Number.isInteger(target.depth) || target.depth<0 ||
+      !(['chart','new-chart','archive','settings'] as string[]).includes(target.tab) ||
+      !(['chart','latitude','planets','aspects','elements','kleroi','dodecatemoria','tools'] as string[]).includes(target.panel) ||
+      (target.setting!==null && !SETTINGS_ENTRIES.some(entry=>entry.id===target.setting))) return;
+    if(this.restoringNavigation) return;
+    this.restoringNavigation=true;
+    void (async()=>{
+      try {
+        // A completed or abandoned form is never resurrected from browser history.
+        const tab=target.tab==='new-chart' && this.tab()!=='new-chart' ? 'archive' : target.tab;
+        await this.navigate(tab);
+        if(this.tab()===tab) {
+          this.setChartPanel(target.panel);
+          this.settingsPage.set(tab==='settings' ? target.setting : null);
+          this.navigationState={tab,panel:this.chartPanel(),setting:this.settingsPage(),depth:target.depth};
+          window.history.replaceState({virgoNavigation:this.navigationState},'');
+        } else {
+          // A busy operation or unconfirmed draft prevented leaving this screen.
+          window.history.pushState({virgoNavigation:this.navigationState},'');
+        }
+      } catch {
+        window.history.pushState({virgoNavigation:this.navigationState},'');
+      } finally {
+        this.restoringNavigation=false;
+      }
+    })();
+  };
   readonly settingsQuery=signal('');
   readonly settingsResults=computed(()=>filterSettings(this.settingsQuery()));
   settingTitle(page:SettingsPage):string {const entry=SETTINGS_ENTRIES.find(item=>item.id===page);return entry ? entry[this.locale()] : '';}
   openSetting(page:SettingsPage):void {this.settingsPage.set(page);this.ephemerisResult.set('');}
+  backFromSettings():void {
+    if(this.navigationState.depth>0) window.history.back();
+    else this.settingsPage.set(null);
+  }
   readonly elementNames={it:{fire:'Fuoco',earth:'Terra',air:'Aria',water:'Acqua'},en:{fire:'Fire',earth:'Earth',air:'Air',water:'Water'}} as const;
 
   t(key: keyof typeof messages.it): string {
@@ -1998,6 +2050,10 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.navigationState={tab:this.tab(),panel:this.chartPanel(),setting:this.settingsPage(),depth:0};
+    window.history.replaceState({virgoNavigation:this.navigationState},'');
+    window.addEventListener('popstate',this.onNavigationPop);
+    this.navigationReady.set(true);
     void this.accountAction('status');
     void this.refreshEphemeris();
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -2012,6 +2068,8 @@ export class AppComponent implements OnInit, OnDestroy {
       .catch(() => this.runtime.set(null)); // Expected in the browser.
   }
   ngOnDestroy(): void {
+    this.navigationReady.set(false);
+    window.removeEventListener('popstate',this.onNavigationPop);
     this.queueAccountForm();this.accountSavedForm.set(null);
     this.destroyed = true;
     ++this.accountEpoch;

@@ -142,7 +142,11 @@ pub async fn synod_events(app: tauri::AppHandle, request: Request) -> Response {
     let Ok(folder) = app.path().app_local_data_dir() else {
         return response("unavailable", vec![]);
     };
-    tauri::async_runtime::spawn_blocking(move || query(folder.join("ephemeris"), request))
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(all(target_os="android",feature="archive-mobile"))]
+        let folder=match crate::android_bundled_ephemeris::ensure(&folder) {Ok(root)=>root,Err(_)=>return response("archive_missing",vec![])};
+        query(folder.join("ephemeris"), request)
+    })
         .await
         .unwrap_or_else(|_| response("unavailable", vec![]))
 }

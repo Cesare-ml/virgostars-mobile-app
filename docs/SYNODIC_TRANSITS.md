@@ -1,5 +1,9 @@
 # Recorded synodic transits — experimental
 
+**Android update, 1 December 2026:** the recorded Desktop event snapshot is
+packaged in the Android APK and extracted into app-private storage. The UI no
+longer requests an event file. The import workflow described below is historical.
+
 The Tools panel can show Studio-compatible recorded synod starts and, for
 supported planets, recorded D1/R2/R3/D4 thresholds when the shared event reader
 can establish their ordering and a later recorded cycle start. Choosing an

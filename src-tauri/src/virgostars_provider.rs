@@ -237,6 +237,12 @@ pub(crate) fn validate_de441(path: &Path) -> Option<(f64, f64)> {
 }
 
 pub(crate) fn configured_data_paths() -> Option<DataPaths> {
+    #[cfg(all(target_os="android", feature="archive-mobile"))]
+    {
+        let root=crate::android_bundled_ephemeris::ensure(CONFIG_FOLDER.get()?).ok()?;
+        return data_paths(None,Some(&root),&|_|None);
+    }
+    #[cfg(not(all(target_os="android", feature="archive-mobile")))]
     data_paths(CONFIG_FOLDER.get().map(PathBuf::as_path), RESOURCE_FOLDER.get().map(PathBuf::as_path),
         &|name| std::env::var(name).ok())
 }
@@ -258,7 +264,12 @@ pub(crate) fn fixed_stars(request:&ValidatedRequest) -> crate::fixed_stars::Fixe
     use virgostars_ephemeris_core::fixed_star::{calculate_star_with_solar_deflection,FixedStarCatalogEntry,FixedStarError,StellarSolarDeflection};
     use virgostars_ephemeris_core::earth_orientation::gast_iau2006;
     use virgostars_ephemeris_core::horizon::{ecliptic_to_equatorial,equatorial_to_horizontal};
+    #[cfg(all(target_os="android", feature="archive-mobile"))]
+    let path=CONFIG_FOLDER.get().and_then(|folder|crate::android_bundled_ephemeris::ensure(folder).ok())
+        .map(|folder|folder.join(BUNDLED_FOLDER).join("fixed-stars.json")).filter(|p|p.exists());
+    #[cfg(not(all(target_os="android", feature="archive-mobile")))]
     let configured=std::env::var_os("VIRGOSTARS_FIXED_STARS").map(PathBuf::from);
+    #[cfg(not(all(target_os="android", feature="archive-mobile")))]
     let path=CONFIG_FOLDER.get().map(|p|p.join(BUNDLED_FOLDER).join("fixed-stars.json")).filter(|p|p.exists()).or(configured)
         .or_else(||RESOURCE_FOLDER.get().map(|p|p.join(BUNDLED_FOLDER).join("fixed-stars.json")).filter(|p|p.exists()));
     if path.is_none() {return response("catalog_missing");}

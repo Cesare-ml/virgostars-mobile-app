@@ -198,4 +198,54 @@ h2 { font-size: 16px; margin: 0 0 5px; font-weight: 650; }
 .app-shell[data-theme='light'] .celestial-glyph { filter:brightness(0); }
 .planet-select[aria-pressed='true'] .celestial-glyph { filter:brightness(0); }
 .planet-select { min-width:48px; min-height:44px; text-align:center; }
+/* Consistent touch targets and spacing across chart tools and settings. */
+.settings-card + .settings-card { margin-top: 16px; }
+.settings-card label:not(.star-toggle):not(.magnitude-unknown) { line-height: 1.45; }
+.settings-card select, .chart-form select {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px;
+  padding: 11px 38px 11px 13px; border: 1px solid var(--border);
+  border-radius: 11px; color: var(--text); background-color: var(--surface);
+  font: inherit; line-height: 1.4;
+}
+.settings-card select:focus-visible, .chart-form select:focus-visible,
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.settings-card > .secondary + .secondary { margin-left: 8px; }
+.lots-list li { flex-wrap: wrap; line-height: 1.5; }
+.lots-list li > span:last-child { white-space: normal; }
+.chart-menu { gap: 8px; padding: 2px 0 9px; }
+.chart-menu button { min-height: 48px; padding: 10px 15px; font-size: 14px; }
+.comparison-card { margin: 14px 0 20px; }
+.comparison-card h2 { margin: 0 0 14px; font-size: 17px; }
+.comparison-modes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; padding: 5px; border-radius: 14px; background: var(--control); }
+.comparison-modes button { min-width: 0; min-height: 44px; padding: 9px 5px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+.comparison-modes button[aria-pressed='true'] { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: 0 2px 8px #0002; }
+.comparison-card > label { display: grid; gap: 8px; margin: 15px 0; font-size: 14px; }
+.comparison-card > .secondary { width: 100%; margin: 14px 0 0; }
+.archive-search { display: grid; gap: 8px; margin: 18px 0; font-size: 14px; font-weight: 600; }
+.archive-search input { box-sizing: border-box; width: 100%; min-height: 50px; padding: 12px 15px; border: 1px solid var(--border); border-radius: 13px; color: var(--text); background: var(--surface); font: inherit; }
+.session-row { margin: 12px 0; padding: 16px; border: 1px solid var(--border); border-radius: 15px; background: var(--card); }
+.session-row strong { font-size: 16px; line-height: 1.4; }
+.session-row small { line-height: 1.5; }
+.session-actions { flex-wrap: wrap; }
+.session-actions button { flex: 1 1 110px; }
+.synod-list { list-style: none; display: grid; gap: 10px; margin: 16px 0 0; padding: 0; }
+.synod-list > li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.synod-title { display: flex; align-items: center; gap: 8px; width: 100%; }
+.synod-title span { margin-left: auto; color: var(--accent); font-size: 13px; }
+.synod-list small { flex: 1 1 100%; color: var(--muted); line-height: 1.4; }
+.synod-list .secondary { flex: 1 1 130px; font-size: 13px; }
+.chart-tools { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+.star-tool[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.chart-tools span { color: var(--muted); font-size: 13px; }
+.selected-star { margin: 12px 0; }
+.selected-star-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.selected-star-heading strong { font-size: 18px; }
+.selected-star-heading small { display: block; margin-top: 4px; color: var(--muted); }
+.selected-star-heading span { color: var(--accent); }
+.selected-star dl { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 16px; margin: 14px 0 0; font-size: 14px; }
+.selected-star dt { color: var(--muted); }
+.selected-star dd { margin: 0; text-align: right; }
+.fixed-stars > details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+.fixed-stars ul { list-style: none; padding: 0; margin: 16px 0 0; }
+.fixed-stars li { padding: 10px 0; border-top: 1px solid var(--border); }
 @media (prefers-reduced-motion:no-preference) { .sky-indicator.live { animation:sky-pulse 2.4s ease-in-out infinite; } @keyframes sky-pulse { 50% { box-shadow:0 0 0 6px #16844716; } } }

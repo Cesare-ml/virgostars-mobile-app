@@ -99,6 +99,16 @@ try {
   const visible=await page.evaluate(()=>{const c=document.querySelector('vs-chart-wheel canvas').getBoundingClientRect(),n=document.querySelector('.sky-navigation').getBoundingClientRect(),bar=document.querySelector('.bottom-nav').getBoundingClientRect();return {canvasTop:c.top,canvasBottom:c.bottom,navigationBottom:n.bottom,barTop:bar.top};});
   assert.ok(visible.canvasTop>=0 && visible.canvasBottom<=visible.barTop && visible.navigationBottom<=visible.barTop,JSON.stringify(visible));
   const originalImage=await page.locator('vs-chart-wheel canvas').screenshot();
+  const wheelPixels=await sharp(originalImage).removeAlpha().raw().toBuffer({resolveWithObject:true});
+  let colouredOuterPixels=0;
+  for(let y=0;y<wheelPixels.info.height;y++) for(let x=0;x<wheelPixels.info.width;x++) {
+    const dx=(x/wheelPixels.info.width)-.5,dy=(y/wheelPixels.info.height)-.5;
+    if(Math.hypot(dx,dy)<.34 || Math.hypot(dx,dy)>.5) continue;
+    const i=(y*wheelPixels.info.width+x)*wheelPixels.info.channels;
+    const rgb=[wheelPixels.data[i],wheelPixels.data[i+1],wheelPixels.data[i+2]];
+    if(Math.max(...rgb)-Math.min(...rgb)>45) colouredOuterPixels++;
+  }
+  assert.ok(colouredOuterPixels>25,'the outer wheel should contain coloured signs or houses');
   await page.evaluate(()=>{globalThis.delayNextCalculation=true;globalThis.originalCanvas=document.querySelector('vs-chart-wheel canvas');globalThis.hiddenDuringUpdate=false;globalThis.canvasObserver=new MutationObserver(()=>{if(getComputedStyle(globalThis.originalCanvas).visibility!=='visible')globalThis.hiddenDuringUpdate=true;});globalThis.canvasObserver.observe(globalThis.originalCanvas,{attributes:true,attributeFilter:['style']});});
   await page.getByRole('button',{name:'Avanti nel tempo'}).click();
   await page.waitForFunction(()=>typeof globalThis.releaseCalculation==='function');
@@ -120,32 +130,24 @@ try {
   await menu.getByRole('button',{name:'Elementi'}).click();
   await page.getByRole('heading',{name:'Elementi',exact:true}).waitFor();
   const counts=await page.locator('.element-count').allTextContents();assert.equal(counts.map(Number).reduce((a,b)=>a+b,0),10);
-  const toggle=page.getByRole('button',{name:'Mostra dodecatemori'});
-  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
-  await toggle.click();
+  assert.equal(await page.getByRole('button',{name:'Mostra dodecatemori',exact:true}).count(),0);
+  await menu.getByRole('button',{name:'Dodecatemori',exact:true}).click();
   assert.equal(await page.locator('.dodecatemoria-list li').count(),7);
-  assert.equal(await page.getByRole('button',{name:'Nascondi dodecatemori'}).getAttribute('aria-expanded'),'true');
-  if(process.env.VIRGOSTARS_DODECATEMORIA_SCREENSHOT) await page.locator('.elements-card').screenshot({path:process.env.VIRGOSTARS_DODECATEMORIA_SCREENSHOT});
-  await page.getByRole('button',{name:'Nascondi dodecatemori'}).click();
-  assert.equal(await page.locator('#dodecatemoria-list').isVisible(),false);
+  if(process.env.VIRGOSTARS_DODECATEMORIA_SCREENSHOT) await page.locator('.dodecatemoria-list').screenshot({path:process.env.VIRGOSTARS_DODECATEMORIA_SCREENSHOT});
   await menu.getByRole('button',{name:'Latitudini'}).click();
   await page.locator('vs-chart-wheel canvas').waitFor({state:'visible',timeout:45000});
   await menu.getByRole('button',{name:'Strumenti'}).click();
-  await page.getByRole('heading',{name:'Luogo ed elettiva'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Luogo ed elettiva'}).count(),0);
+  assert.equal(await page.locator('input[type=file]').count(),0);
   assert.equal(await page.locator('.sky-navigation').count(),0);
-  await page.locator('details.relocation summary').click();
-  await page.getByLabel('Cerca luogo di destinazione').fill('Example');
-  await page.locator('.relocation .place-results button').first().click({timeout:10000});
-  await page.getByRole('button',{name:'Applica nuovo luogo'}).click();
-  await page.waitForFunction(()=>!document.querySelector('details.relocation')?.open,null,{timeout:10000});
-  assert.match(await page.locator('.chart-heading').innerText(),/Example/);
   await page.getByRole('button',{name:'Archivio',exact:true}).click();
   assert.doesNotMatch(await page.locator('body').innerText(),/cifrat|encrypted/i);
   assert.doesNotMatch(await page.locator('body').innerText(),/Temi della sessione|non sono recuperabili|dopo la disinstallazione/);
   await page.getByRole('button',{name:'Carta',exact:true}).click();
   await menu.getByRole('button',{name:'Strumenti'}).click();
   assert.ok(await page.getByRole('heading',{name:'Salva tema'}).isVisible());
-  assert.doesNotMatch(await page.locator('body').innerText(),/Transiti|Sinastria/);
+  assert.equal(await page.getByRole('button',{name:'Transiti',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Sinastria',exact:true}).count(),0);
   if(process.env.VIRGOSTARS_MENU_SCREENSHOT) {
     await menu.getByRole('button',{name:'Grafico'}).click();
     await page.screenshot({path:process.env.VIRGOSTARS_MENU_SCREENSHOT});

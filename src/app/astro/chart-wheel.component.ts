@@ -64,6 +64,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Input() arabicPart:ArabicWheelSelection|null = null;
   @Output() readonly houseChange = new EventEmitter<HouseSystemId>();
   @Output() readonly planetChange = new EventEmitter<string | null>();
+  @Output() readonly fixedStarSelect = new EventEmitter<number>();
   @ViewChild('surface', {static:true}) surface!: ElementRef<HTMLCanvasElement>;
   readonly state = signal<'loading' | 'ready' | 'error'>('loading');
   readonly hasRendered = signal(false);
@@ -122,6 +123,13 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     const next = nextPlanetSelection(this.chart.bodies, this.activePlanet, name);
     if (next !== this.activePlanet) this.planetChange.emit(next);
   };
+  private readonly onStarTouch = (event:PointerEvent):void => {
+    if(event.pointerType==='touch' && this.fixedStars.length) {
+      // Reset hover so tapping the same marker after closing its card works.
+      this.surface.nativeElement.dispatchEvent(new PointerEvent('pointerleave'));
+      this.surface.nativeElement.dispatchEvent(new PointerEvent('pointermove',{pointerType:'touch',clientX:event.clientX,clientY:event.clientY,bubbles:true}));
+    }
+  };
   ngAfterViewInit(): void {
     this.interactionsAvailable.set(typeof this.renderer.highlightPlanet === 'function' && typeof this.renderer.setPlanetInteractionListener === 'function');
     const first = this.chart.houses[0];
@@ -140,6 +148,8 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     const canvas = this.surface.nativeElement;
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    canvas.removeEventListener('pointerup', this.onStarTouch);
+    this.renderer.setFixedStarHoverListener(null);
     if (typeof this.renderer.setPlanetInteractionListener === 'function') this.renderer.setPlanetInteractionListener(null);
     this.renderer.ngOnDestroy();
   }
@@ -156,8 +166,8 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!data || !this.selectedHouse()) throw new Error('No house system available');
     const options = structuredClone(defaultOpzioniGrafico);
     const appearance = this.theme;
-    options.settaggi.skin_id = appearance === 'light' ? 'light-bn' : 'dark-bn';
-    options.temaGrafico = appearance === 'light' ? 'light-bn' : 'dark-bn';
+    options.settaggi.skin_id = appearance === 'light' ? 'light' : 'dark';
+    options.temaGrafico = appearance === 'light' ? 'light' : 'dark';
     options.settaggi.domificazione_selezionata = this.selectedHouse();
     const mode = this.mode;
     const overlayData = this.overlay ? buildTemaRenderData(this.overlay.chart, this.overlay.utcIso) : null;
@@ -191,6 +201,10 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
         canvas.addEventListener('webglcontextrestored', this.onContextRestored);
         if (this.interactionsAvailable()) this.renderer.setPlanetInteractionListener?.(this.onPlanetInteraction);
         this.renderer.inizializzaGraficoRender(this.surface, {x:800, y:800});
+        this.renderer.setFixedStarHoverListener(id=>{
+          if(id!==null && !this.disposed) this.zone.run(()=>this.fixedStarSelect.emit(id));
+        });
+        canvas.addEventListener('pointerup',this.onStarTouch);
         this.syncPlanetFocus();
         this.initialized = true;
         if (typeof ResizeObserver !== 'undefined') {

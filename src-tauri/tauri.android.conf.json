@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "resources": {
+      "../.local/ephemeris/de441-slice.eph": "ephemeris/de441-slice.eph",
+      "../.local/ephemeris/chiron.bsp": "ephemeris/chiron.bsp",
+      "../.local/ephemeris/fixed-stars.json": "ephemeris/fixed-stars.json",
+      "../.local/ephemeris/usno/deltat.data": "ephemeris/usno/deltat.data",
+      "../.local/ephemeris/usno/historic_deltat.data": "ephemeris/usno/historic_deltat.data",
+      "../.local/ephemeris/usno/deltat.preds": "ephemeris/usno/deltat.preds",
+      "../.local/ephemeris/events.vseph-p0": "ephemeris/events.vseph-p0"
+    }
+  }
+}
