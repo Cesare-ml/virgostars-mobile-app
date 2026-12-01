@@ -1,5 +1,14 @@
 # VirgoStars-Ephemeris mobile integration
 
+**Android update, 1 December 2026:** Android builds now require and package the
+Desktop base DE441, USNO, Chiron, fixed-star and recorded-synod data staged by
+`npm run prepare:android-data`. Set `VIRGOSTARS_DESKTOP_DATA_ROOT` to Desktop's
+`.local` directory if the repositories are not siblings. The APK installs the
+data into app-private storage automatically; no dataset is committed to this
+repository. The importer discussion below describes the earlier prototype and
+is no longer exposed in the Android interface. Automatic download and use of
+additional DE441 date packs is not yet implemented on mobile.
+
 Status: **experimental prototype**, not numerical or release parity. The default Rust build uses the CPAL-1.0 VirgoStars-Ephemeris core at revision `6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa`. The native adapter derives from VirgoStars Desktop commit `023d76d`; desktop attribution and third-party terms remain applicable. No kernel or USNO/Chiron file is committed or bundled, and distribution rights and packaging are not established.
 
 In **Options → DE441 ephemeris data**, select an independently obtained classic DE441 binary using the system file picker. Select a newer compatible binary in the same place to update it. The app copies the selected file in 64 KiB blocks into its private data directory, displays progress, allows cancellation and checks the header, declared size and several records/required planetary series before atomic replacement. It keeps the previously installed file when an update is cancelled or rejected. The engine reloads on the next calculation; already displayed/session charts must be recalculated to reflect the new data. Up to 8 GiB is accepted, and updating requires enough free space for both copies. Technical checks are not a trusted checksum or authentication; obtain data from a trusted source and check its distribution rights independently. There is no automatic download or background update.

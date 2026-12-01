@@ -14,10 +14,10 @@
     "android:init": "npm run icons && tauri android init && npm run android:moment:prepare",
     "android:moment:prepare": "node scripts/prepare-android-moment-shortcut.mjs",
     "android:app-link:prepare": "node scripts/prepare-android-app-link.mjs",
-    "android:dev": "npm run icons && npm run android:moment:prepare && tauri android dev",
-    "android:build": "npm run icons && npm run android:moment:prepare && tauri android build",
-    "android:debug:arm64": "npm run icons && npm run android:moment:prepare && tauri android build --debug --target aarch64 --apk",
-    "android:studio:arm64": "npm run icons && npm run android:moment:prepare && tauri android build --debug --target aarch64 --open",
+    "android:dev": "npm run prepare:android-data && npm run icons && npm run android:moment:prepare && tauri android dev",
+    "android:build": "npm run prepare:android-data && npm run icons && npm run android:moment:prepare && tauri android build",
+    "android:debug:arm64": "npm run prepare:android-data && npm run icons && npm run android:moment:prepare && tauri android build --debug --target aarch64 --apk",
+    "android:studio:arm64": "npm run prepare:android-data && npm run icons && npm run android:moment:prepare && tauri android build --debug --target aarch64 --open",
     "android:studio:swiss-arm64": "npm run icons && npm run android:moment:prepare && tauri android build --debug --target aarch64 --open --features swiss-ephemeris",
     "android:studio:swiss-x86_64": "npm run icons && npm run android:moment:prepare && tauri android build --debug --target x86_64 --open --features swiss-ephemeris",
     "ios:init": "npm run icons && tauri ios init",
@@ -25,7 +25,8 @@
     "prepare:charts": "node scripts/prepare-synthetic-frontend.mjs",
     "prepare:glyphs": "node scripts/prepare-glyphs.mjs",
     "prepare:places": "node scripts/prepare-desktop-city-catalog.mjs",
-    "verify:chart-symbols": "node scripts/verify-chart-symbols.mjs"
+    "verify:chart-symbols": "node scripts/verify-chart-symbols.mjs",
+    "prepare:android-data": "node scripts/prepare-android-ephemeris.mjs"
   },
   "engines": {
     "node": "^22.12.0 || ^24.0.0"

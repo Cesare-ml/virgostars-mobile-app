@@ -63,6 +63,8 @@ mod chart_archive;
 mod archive_worker;
 #[cfg(all(target_os = "android", feature = "archive-mobile"))]
 mod android_archive;
+#[cfg(all(target_os = "android", feature = "archive-mobile", feature = "virgostars-ephemeris", not(feature = "swiss-ephemeris")))]
+mod android_bundled_ephemeris;
 #[cfg(any(all(test, feature = "archive-mobile"), all(target_os = "android", feature = "archive-mobile")))]
 mod offline_places;
 #[cfg(any(test, all(target_os = "android", feature = "archive-mobile")))]

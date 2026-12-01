@@ -12,7 +12,7 @@ const entries = openFont ? null : new Map(JSON.parse(
   readFileSync('../astrological-assets/manifests/approved-assets.json','utf8')).assets
   .map(item=>[item.path,item]));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-assert.equal(manifest.files.length,113);
+assert.equal(manifest.files.length,openFont ? 113 : 114);
 for(const file of manifest.files) {
   const original=readFileSync(join(openFont?'.local/ios-open-generated-v2':'../astrological-assets/public/assets',file.source));
   if (!openFont) assert.equal(hash(original),entries.get(file.source)?.sha256,`Source changed: ${file.source}`);

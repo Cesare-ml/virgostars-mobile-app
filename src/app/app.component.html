@@ -41,7 +41,7 @@
       @if (startupBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo in corso…' : 'Calculating…' }}</p> }
       @if (chartResult()?.kind === 'ready') {
         <nav class="chart-menu" [attr.aria-label]="locale() === 'it' ? 'Sezioni della carta' : 'Chart sections'">
-          @for (item of [{id:'chart',it:'Grafico',en:'Chart'},{id:'latitude',it:'Latitudini',en:'Latitudes'},{id:'planets',it:'Pianeti',en:'Planets'},{id:'aspects',it:'Aspetti',en:'Aspects'},{id:'elements',it:'Elementi',en:'Elements'},{id:'tools',it:'Strumenti',en:'Tools'}]; track item.id) {
+          @for (item of [{id:'chart',it:'Grafico',en:'Chart'},{id:'latitude',it:'Latitudini',en:'Latitudes'},{id:'planets',it:'Pianeti',en:'Planets'},{id:'aspects',it:'Aspetti',en:'Aspects'},{id:'elements',it:'Elementi',en:'Elements'},{id:'kleroi',it:'Kleros',en:'Lots'},{id:'dodecatemoria',it:'Dodecatemori',en:'Dodecatemoria'},{id:'tools',it:'Strumenti',en:'Tools'}]; track item.id) {
             <button type="button" [disabled]="ephemerisBusy()" [class.active]="chartPanel() === item.id" [attr.aria-current]="chartPanel() === item.id ? 'page' : null" (click)="setChartPanel($any(item.id))">{{ locale() === 'it' ? item.it : item.en }}</button>
           }
         </nav>
@@ -56,52 +56,8 @@
               @if (refreshChartError()) { <p role="alert">{{ locale() === 'it' ? 'Ricalcolo non disponibile: il tema precedente è conservato.' : 'Recalculation unavailable: the previous chart was kept.' }}</p> }
             </section>
           }
-          @if (chartPanel() === 'tools') {
-          <section class="settings-card chart-utilities">
-            <h2>{{ locale() === 'it' ? 'Luogo ed elettiva' : 'Location and election' }}</h2>
-            @if (runtime() !== 'ios') { <button class="secondary" type="button" [disabled]="calculating() || archiveBusy()" (click)="openElective()">{{ locale() === 'it' ? 'Erigi elettiva' : 'Create election chart' }}</button> }
-            @if (electiveOpen()) {
-              <div role="group" [attr.aria-label]="locale() === 'it' ? 'Salva elettiva' : 'Save election chart'">
-                <label>{{ locale() === 'it' ? 'Nome elettiva' : 'Election chart name' }} <input type="text" maxlength="80" [value]="electiveName" (input)="electiveName = $any($event.target).value"></label>
-                <button class="secondary" type="button" [disabled]="archiveBusy() || !electiveName.trim()" (click)="saveElective()">{{ locale() === 'it' ? 'Salva nuova elettiva' : 'Save new election chart' }}</button>
-                <button class="secondary" type="button" (click)="electiveOpen.set(false)">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button>
-              </div>
-            }
-            <details #relocationPanel class="relocation">
-              <summary (click)="openRelocation($event)">{{ locale() === 'it' ? 'Cambia luogo del tema' : 'Change chart location' }}</summary>
-              <label>{{ locale() === 'it' ? 'Cerca luogo di destinazione' : 'Search destination' }} <input type="search" autocomplete="off" maxlength="80" [value]="relocationQuery()" (input)="searchRelocation($any($event.target).value)"></label>
-              @if (relocationSearchState() === 'loading') { <p role="status">{{ locale() === 'it' ? 'Ricerca in corso…' : 'Searching…' }}</p> }
-              @if (relocationSearchState() === 'ready' && !relocationResults().length) { <p role="status">{{ locale() === 'it' ? 'Nessun luogo trovato: inserisci i dati manualmente.' : 'No places found: enter the details manually.' }}</p> }
-              @if (relocationSearchState() === 'error') { <p role="alert">{{ locale() === 'it' ? 'Catalogo non disponibile: inserisci i dati manualmente.' : 'Catalog unavailable: enter the details manually.' }}</p> }
-              @if (relocationResults().length) { <ul class="place-results">@for (place of relocationResults(); track place.id) { <li><button type="button" (click)="chooseRelocation(place)">{{ place.name }} · {{ place.region }} · {{ countryLabel(place.country, locale()) || place.countryName }} <small>{{ place.zone || (locale() === 'it' ? 'Fuso da inserire' : 'Enter time zone') }}</small></button></li> }</ul> }
-              <label>{{ locale() === 'it' ? 'Latitudine di destinazione' : 'Destination latitude' }} <input type="number" step="any" min="-90" max="90" [value]="relocationLatitude" (input)="relocationLatitude = $any($event.target).value; editRelocation()"></label>
-              <label>{{ locale() === 'it' ? 'Longitudine di destinazione' : 'Destination longitude' }} <input type="number" step="any" min="-180" max="180" [value]="relocationLongitude" (input)="relocationLongitude = $any($event.target).value; editRelocation()"></label>
-              <label>{{ locale() === 'it' ? 'Fuso IANA di destinazione' : 'Destination IANA time zone' }} <input type="text" [value]="relocationZone" (input)="relocationZone = $any($event.target).value; editRelocation()"></label>
-              <label>{{ locale() === 'it' ? 'Tempo da mantenere' : 'Time to preserve' }} <select [value]="relocationMode" (change)="relocationMode = $any($event.target).value; relocationOccurrence = ''; relocationError.set('')"><option value="instant">{{ locale() === 'it' ? 'Stesso istante UTC' : 'Same UTC instant' }}</option><option value="wall">{{ locale() === 'it' ? 'Stessa ora locale' : 'Same local time' }}</option></select></label>
-              @if (relocationMode === 'wall') { <label>{{ locale() === 'it' ? 'Ora locale ripetuta nella destinazione' : 'Repeated local time at destination' }} <select [value]="relocationOccurrence" (change)="relocationOccurrence = $any($event.target).value; relocationError.set('')"><option value="">{{ locale() === 'it' ? 'Chiedi se ambigua' : 'Require a choice' }}</option><option value="earlier">{{ locale() === 'it' ? 'Prima occorrenza' : 'Earlier occurrence' }}</option><option value="later">{{ locale() === 'it' ? 'Seconda occorrenza' : 'Later occurrence' }}</option></select></label> }
-              @if (relocationError(); as error) {
-                <p role="alert">{{ error === 'ambiguous' ? (locale() === 'it' ? 'L’ora locale si ripete: scegli la prima o la seconda occorrenza.' : 'This local time occurs twice: choose the earlier or later occurrence.') : error === 'nonexistent' ? (locale() === 'it' ? 'L’ora locale non esiste nel fuso di destinazione.' : 'This local time does not exist in the destination time zone.') : error === 'unknown_zone' ? (locale() === 'it' ? 'Fuso IANA di destinazione non valido.' : 'Invalid destination IANA time zone.') : error === 'invalid_coordinates' ? (locale() === 'it' ? 'Controlla latitudine e longitudine.' : 'Check latitude and longitude.') : (locale() === 'it' ? 'Data o ora non disponibile.' : 'Date or time unavailable.') }}</p>
-              }
-              <button class="secondary" type="button" [disabled]="overlayBusy()" (click)="relocateChart()">{{ locale() === 'it' ? 'Applica nuovo luogo' : 'Apply destination' }}</button>
-            </details>
-          </section>
-          }
           @if (chartPanel() === 'chart' || chartPanel() === 'latitude') {
           @if (chartPanel() === 'chart') {
-            <section class="settings-card projection-card" [attr.aria-label]="locale() === 'it' ? 'Dodecatemori nel grafico' : 'Dodecatemoria on chart'">
-              <button type="button" class="secondary" [disabled]="effectiveMode() === 'synastry' || !!arabicWheelSelection()" [attr.aria-pressed]="showWheelDodecatemoria() && effectiveMode() !== 'synastry' && !arabicWheelSelection()" (click)="showWheelDodecatemoria.set(!showWheelDodecatemoria())">{{ showWheelDodecatemoria() ? (locale() === 'it' ? 'Nascondi dodecatemori dal grafico' : 'Hide dodecatemoria from chart') : (locale() === 'it' ? 'Mostra dodecatemori nel grafico' : 'Show dodecatemoria on chart') }}</button>
-              @if (showWheelDodecatemoria()) { <label>{{ locale() === 'it' ? 'Dodecatemorio da mostrare' : 'Dodecatemorion to display' }} <select [disabled]="effectiveMode() === 'synastry'" [value]="dodecatemoriaPoint()" (change)="selectDodecatemoriaPoint($any($event.target).value)"><option value="tutti" [selected]="dodecatemoriaPoint() === 'tutti'">{{ locale() === 'it' ? 'Tutti i pianeti visibili' : 'All visible planets' }}</option>@for (point of availableDodecatemoriaPoints(); track point) { <option [value]="point" [selected]="dodecatemoriaPoint() === point">{{ pointLabel(point,locale()) }}</option> }</select></label> }
-              @if (showWheelDodecatemoria() && effectiveMode() === 'synastry') { <p role="status">{{ locale() === 'it' ? 'Dodecatemori sospesi durante la sinastria.' : 'Dodecatemoria paused during synastry.' }}</p> }
-            </section>
-            <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Kleroi nel grafico' : 'Kleroi on chart'">
-              <button type="button" class="secondary" [disabled]="mode() !== 'natal' || chartDataOutdated() || !!arabicWheelSelection()" [attr.aria-pressed]="showWheelKleroi() && mode() === 'natal' && !chartDataOutdated() && !arabicWheelSelection()" (click)="showWheelKleroi.set(!showWheelKleroi())">{{ showWheelKleroi() ? (locale() === 'it' ? 'Nascondi kleroi dal grafico' : 'Hide kleroi from chart') : (locale() === 'it' ? 'Mostra kleroi nel grafico' : 'Show kleroi on chart') }}</button>
-              @if (showWheelKleroi() && mode() === 'natal' && !chartDataOutdated()) {
-                <label>{{ locale() === 'it' ? 'Kleroi da mostrare' : 'Kleroi to display' }} <select [value]="wheelKleroiFilter()" (change)="setWheelKleroiFilter($any($event.target).value)"><option value="all">{{ locale() === 'it' ? 'Tutti' : 'All' }}</option><option value="principal">{{ locale() === 'it' ? 'Principali' : 'Principal' }}</option><option value="planetary">{{ locale() === 'it' ? 'Planetari' : 'Planetary' }}</option></select></label>
-                <p>{{ locale() === 'it' ? 'Metodo sperimentale Studio. Le sorti senza dati non sono mostrate.' : 'Experimental Studio method. Lots without data are omitted.' }}</p>
-                @if (!wheelKleroi().length) { <p role="status">{{ locale() === 'it' ? 'Nessun kleros disponibile per questo gruppo.' : 'No kleros available in this group.' }}</p> }
-              }
-              @if (showWheelKleroi() && (mode() !== 'natal' || chartDataOutdated())) { <p role="status">{{ locale() === 'it' ? 'Kleroi sospesi: usa un tema aggiornato senza confronto.' : 'Kleroi paused: use an up-to-date chart without comparison.' }}</p> }
-            </section>
             @if (arabicWheelRequest(); as request) {
               <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Parte araba nel grafico' : 'Arabic part on chart'">
                 @if (arabicWheelSelection(); as selected) { <p>{{ locale() === 'it' ? 'Proiezione sperimentale Studio' : 'Experimental Studio projection' }}: <strong>{{ selected.part.name }}</strong> · {{ selected.part.formula }} · {{ formatPosition(selected.part.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(selected.part.signIndex)" [alt]="zodiacNames[locale()][selected.part.signIndex]">.</p><p>{{ locale() === 'it' ? 'La ruota mostra le posizioni proiettate; le liste conservano le posizioni del tema. Kleroi, dodecatemori e stelle sono sospesi durante la proiezione.' : 'The wheel shows projected positions; lists retain chart positions. Kleroi, dodecatemoria and stars are paused during the projection.' }}</p> }
@@ -109,11 +65,13 @@
                 <button type="button" class="secondary" (click)="arabicWheelRequest.set(null)">{{ locale() === 'it' ? 'Chiudi proiezione parte araba' : 'Close Arabic part projection' }}</button>
               </section>
             }
-            <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Confronta temi' : 'Compare charts'">
+            <section class="settings-card comparison-card" [attr.aria-label]="locale() === 'it' ? 'Confronta temi' : 'Compare charts'">
               <h2>{{ locale() === 'it' ? 'Confronta temi' : 'Compare charts' }}</h2>
+              <div class="comparison-modes" role="group" [attr.aria-label]="locale() === 'it' ? 'Tipo di confronto' : 'Comparison mode'">
               <button type="button" class="secondary" [disabled]="overlayBusy()" [attr.aria-pressed]="mode() === 'natal'" (click)="setMode('natal')">{{ locale() === 'it' ? 'Tema' : 'Chart' }}</button>
               <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'transits'" (click)="setMode('transits')">{{ locale() === 'it' ? 'Transiti' : 'Transits' }}</button>
               <button type="button" class="secondary" [disabled]="overlayBusy() || chartDataOutdated()" [attr.aria-pressed]="mode() === 'synastry'" (click)="setMode('synastry')">{{ locale() === 'it' ? 'Sinastria' : 'Synastry' }}</button>
+              </div>
               @if (mode() === 'transits' || mode() === 'synastry') {
                 @if (mode() === 'transits') { <button type="button" class="secondary" [disabled]="overlayBusy() || calculating()" (click)="currentSky()">{{ locale() === 'it' ? 'Usa cielo attuale' : 'Use current sky' }}</button> }
                 @if (runtime() === 'ios') {
@@ -130,8 +88,12 @@
               }
             </section>
           }
+          @if (chartPanel() === 'chart') {
+            <div class="chart-tools"><button type="button" class="secondary star-tool" [disabled]="fixedStarsBusy() || chartDataOutdated() || mode() !== 'natal'" [attr.aria-pressed]="showFixedStarsOnWheel()" (click)="toggleStarsFromChart()"><span aria-hidden="true">✦</span> {{ locale() === 'it' ? 'Stelle fisse' : 'Fixed stars' }}</button>@if (fixedStarsBusy()) { <span role="status">{{ locale() === 'it' ? 'Calcolo…' : 'Calculating…' }}</span> }</div>
+            @if (fixedStarsResult(); as stars) { @if (stars.kind !== 'ready') { <p role="alert">{{ locale() === 'it' ? 'Stelle non disponibili per questo tema.' : 'Stars unavailable for this chart.' }}</p> } }
+          }
           @if (effectiveMode() !== 'synastry' || effectiveHouse()) {
-          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [fixedStars]="arabicWheelSelection() ? [] : fixedStarsForWheel()" [dodecatemoria]="!arabicWheelSelection() && showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" [kleroi]="arabicWheelSelection() ? [] : wheelKleroi()" [arabicPart]="arabicWheelSelection()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)">
+          <vs-chart-wheel [chart]="result.chart" [utcIso]="chartUtc()" [locale]="locale()" [theme]="theme()" [activeHouse]="effectiveHouse()" [housePreferenceReady]="preferencesReady()" [activePlanet]="selectedPlanet()" [settings]="chartSettings()" [mode]="effectiveMode()" [overlay]="overlay()" [fixedStars]="arabicWheelSelection() ? [] : fixedStarsForWheel()" [dodecatemoria]="!arabicWheelSelection() && showWheelDodecatemoria()" [dodecatemoriaPoint]="dodecatemoriaPoint()" [kleroi]="arabicWheelSelection() ? [] : wheelKleroi()" [arabicPart]="arabicWheelSelection()" (houseChange)="setHousePreference($event)" (planetChange)="selectedPlanet.set($event)" (fixedStarSelect)="selectedFixedStarId.set($event)">
             <section sky-controls class="sky-navigation" [attr.aria-label]="locale() === 'it' ? 'Navigazione nel tempo' : 'Time navigation'">
               <div class="sky-current-time" aria-live="polite">{{ navigationTime() }}</div>
               <div class="sky-stepper">
@@ -157,88 +119,20 @@
             </section>
           </vs-chart-wheel>
           } @else { <p role="alert">{{ locale() === 'it' ? 'I due temi non hanno un sistema di case comune: il grafico di sinastria non è disponibile.' : 'The two charts have no common house system: the synastry wheel is unavailable.' }}</p> }
-          @if (chartPanel() === 'latitude') { <p>{{ locale() === 'it' ? 'I corpi con latitudine esattamente zero non sono disegnati.' : 'Bodies at exactly zero latitude are not drawn.' }}</p> }
-          }
-          @if (chartPanel() === 'aspects') {
-          <section class="settings-card aspect-table">
-            <h2>{{ locale() === 'it' ? 'Aspetti' : 'Aspects' }}</h2>
-            @if (effectiveMode() === 'synastry') {
-              <div role="group" [attr.aria-label]="locale() === 'it' ? 'Direzione della sinastria' : 'Synastry direction'">
-                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'A_TO_B'" (click)="synastryDirection.set('A_TO_B')">{{ locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison' }}</button>
-                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'B_TO_A'" (click)="synastryDirection.set('B_TO_A')">{{ locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart' }}</button>
-              </div>
-              <p>{{ locale() === 'it' ? 'La direzione si applica alla lista degli aspetti; il tema e il confronto mantengono la posizione sulla ruota.' : 'The direction applies to the aspect list; the chart and comparison keep their positions on the wheel.' }}</p>
+          @if (chartPanel() === 'chart' && showFixedStarsOnWheel()) {
+            @if (selectedFixedStar(); as selected) {
+              <section class="settings-card selected-star" aria-live="polite">
+                <div class="selected-star-heading"><div><span aria-hidden="true">✦</span> <strong>{{ selected.star.name }}</strong>@if (selected.star.constellation) { <small>{{ selected.star.constellation }}</small> }</div><button type="button" class="back-button" (click)="selectedFixedStarId.set(null)" [attr.aria-label]="locale() === 'it' ? 'Chiudi scheda stella' : 'Close star details'">✕</button></div>
+                <dl><dt>{{ locale() === 'it' ? 'Posizione' : 'Position' }}</dt><dd>{{ formatPosition(selected.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(selected.signIndex)" [alt]="zodiacNames[locale()][selected.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ selected.house ?? '—' }}</dd><dt>{{ locale() === 'it' ? 'Magnitudine' : 'Magnitude' }}</dt><dd>{{ selected.star.magnitude ?? '—' }}</dd><dt>{{ locale() === 'it' ? 'Altezza' : 'Altitude' }}</dt><dd>{{ selected.star.trueAltitudeDeg === null ? '—' : selected.star.trueAltitudeDeg.toFixed(2) + '°' }}</dd></dl>
+                @if (selected.contact; as contact) { @if (contact.kind === 'ready') { <p>{{ locale() === 'it' ? 'Contatti' : 'Contacts' }}: {{ contact.axis ?? '—' }} @for (point of contact.conjunctions; track point) { · {{ pointLabel(point,locale()) }} }</p> } }
+              </section>
             }
-            @if (!chartSettings().showAspects) { <p>{{ locale() === 'it' ? 'Le linee degli aspetti sono nascoste nel grafico.' : 'Aspect lines are hidden on the chart.' }}</p> }
-            <details class="natal-aspects" open>
-              <summary><h3>{{ locale() === 'it' ? 'Aspetti del tema' : 'Chart aspects' }} ({{ natalAspectRows().length }})</h3></summary>
-              @if (!natalAspectRows().length) { <p>{{ locale() === 'it' ? 'Nessun aspetto con le impostazioni attuali.' : 'No aspects with the current settings.' }}</p> }
-              <ul class="aspect-rows">@for (row of natalAspectRows(); track $index) { <li><span class="aspect-glyph" aria-hidden="true">{{ aspectSymbol(row.aspect) }}</span><span class="aspect-pair"><img class="celestial-glyph" [src]="pointGlyph(row.from)" [alt]="pointLabel(row.from, locale())"> → <img class="celestial-glyph" [src]="pointGlyph(row.to)" [alt]="pointLabel(row.to, locale())"><small>{{ aspectLabel(row.aspect, locale()) }}</small></span><span class="aspect-value">{{ formatOrb(row.orb) }} @if (row.trend) { <abbr [attr.title]="row.trend === 'applying' ? (locale() === 'it' ? 'Applicante' : 'Applying') : (locale() === 'it' ? 'Separante' : 'Separating')">{{ row.trend === 'applying' ? 'A' : 'S' }}</abbr> }</span></li> }</ul>
-            </details>
-            @if (effectiveMode() === 'transits' || effectiveMode() === 'synastry') {
-              <details open class="comparison-aspects"><summary><h3>{{ effectiveMode() === 'transits' ? (locale() === 'it' ? 'Transiti → tema' : 'Transits → chart') : (synastryDirection() === 'A_TO_B' ? (locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison') : (locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart')) }} ({{ comparisonAspectRows().length }})</h3></summary>
-                <ul class="aspect-rows">@for (row of comparisonAspectRows(); track $index) { <li><span class="aspect-glyph" aria-hidden="true">{{ aspectSymbol(row.aspect) }}</span><span class="aspect-pair"><img class="celestial-glyph" [src]="pointGlyph(row.from)" [alt]="pointLabel(row.from, locale())"> → <img class="celestial-glyph" [src]="pointGlyph(row.to)" [alt]="pointLabel(row.to, locale())"><small>{{ aspectLabel(row.aspect, locale()) }}</small></span><span class="aspect-value">{{ formatOrb(row.orb) }} @if (row.trend) { <abbr [attr.title]="row.trend === 'applying' ? (locale() === 'it' ? 'Applicante' : 'Applying') : (locale() === 'it' ? 'Separante' : 'Separating')">{{ row.trend === 'applying' ? 'A' : 'S' }}</abbr> }</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessun aspetto con le impostazioni attuali.' : 'No aspects with the current settings.' }}</li> }</ul>
-              </details>
-            }
-          </section>
-          }
-          @if (chartPanel() === 'tools') {
-          <section class="settings-card synods-card">
-            <h2>{{ locale() === 'it' ? 'Transiti sinodici' : 'Synodic transits' }}</h2>
-            <p>{{ locale() === 'it' ? 'Importa lo snapshot storico di Studio del 10 novembre 2026: non è incluso. Gli eventi sono registrati, con copertura non certificata; nessuna fase mancante viene stimata.' : 'Import the Studio historical snapshot dated 10 November 2026: it is not included. Events are recorded with uncertified coverage; missing phases are not estimated.' }}</p>
-            <label>{{ locale() === 'it' ? 'Archivio eventi sinodici' : 'Synodic event archive' }} <input type="file" accept=".vseph-p0" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event,'synods')"></label>
-            @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress><button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
-            @if (synodImportResult(); as outcome) { <p role="status">{{ outcome === 'busy' || outcome === 'expired' ? importRecoveryMessage(outcome) : outcome === 'imported' ? (locale() === 'it' ? 'Archivio installato e verificato.' : 'Archive installed and verified.') : outcome === 'outcome_unknown' ? (locale() === 'it' ? 'Esito incerto: l’archivio potrebbe essere stato sostituito. Rileggi i sinodi o ripeti l’importazione.' : 'Outcome uncertain: the archive may have been replaced. Read the synods again or retry the import.') : outcome === 'cancelled' ? (locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.') : (locale() === 'it' ? 'Importazione non riuscita: l’archivio precedente è conservato.' : 'Import failed: the previous archive was retained.') }}</p> }
-            <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadSynods()">{{ locale() === 'it' ? 'Mostra sinodi registrati' : 'Show recorded synods' }}</button>
-            @if (synodBusy()) { <p role="status">{{ locale() === 'it' ? 'Lettura eventi…' : 'Reading events…' }}</p> }
-            @if (synodResult(); as result) {
-              @if (result.kind === 'ready') {
-                <p>{{ locale() === 'it' ? 'Ultimi eventi registrati per l’istante del confronto di transito, se presente; altrimenti per il tema.' : 'Last events recorded for the transit comparison instant, if present; otherwise for the chart.' }}</p>
-                <ul>@for (record of synodRows(); track record.body) { <li><strong>{{ pointLabel(record.body,locale()) }}</strong> · {{ record.phase ?? '—' }}
-                  @if (record.phaseStatus) { <small>({{ record.phaseStatus === 'derived_from_recorded_thresholds' ? (locale() === 'it' ? 'fase ricavata dai dati registrati' : 'phase derived from recorded data') : (locale() === 'it' ? 'fase non disponibile' : 'phase unavailable') }})</small> }
-                  @for (item of synodInstants(record); track item.millis) { <button type="button" class="secondary" [disabled]="ephemerisImportBlocked()" (click)="openSynod(record,item.millis)">{{ item.label === 'start' ? (locale() === 'it' ? 'Inizio' : 'Start') : item.label }} · {{ synodTime(item.millis) }}</button> }
-                  @if (!synodInstants(record).length) { <span>{{ locale() === 'it' ? 'Data non disponibile' : 'Date unavailable' }}</span> }
-                </li> } @empty { <li>{{ locale() === 'it' ? 'Nessun evento disponibile.' : 'No events available.' }}</li> }</ul>
-              } @else { <p role="alert">{{ result.kind === 'archive_missing' ? (locale() === 'it' ? 'Importa prima l’archivio compatibile.' : 'Import the compatible archive first.') : (locale() === 'it' ? 'Eventi non disponibili: verifica archivio e data.' : 'Events unavailable: check the archive and date.') }}</p> }
-            }
-            @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile calcolare il confronto per la data scelta.' : 'Could not calculate the comparison for that date.' }}</p> }
-          </section>
-          <section class="settings-card lots-card">
-            <h2>{{ locale() === 'it' ? 'Kleroi e parti arabe' : 'Kleroi and Arabic parts' }}</h2>
-            <button type="button" class="secondary" [attr.aria-pressed]="showChartLots()" (click)="showChartLots.set(!showChartLots())">{{ showChartLots() ? (locale() === 'it' ? 'Nascondi risultati' : 'Hide results') : (locale() === 'it' ? 'Mostra risultati' : 'Show results') }}</button>
-            @if (showChartLots()) {
-              @if (chartLotsResult(); as lots) {
-                <p>{{ locale() === 'it' ? 'Metodo sperimentale Studio: giorno/notte dalla longitudine del Sole rispetto all’Ascendente, non dall’altezza solare.' : 'Experimental Studio method: day/night from Sun longitude relative to the Ascendant, not solar altitude.' }} {{ lots.sect === 'DAY' ? (locale() === 'it' ? 'Diurno.' : 'Day.') : (locale() === 'it' ? 'Notturno.' : 'Night.') }}</p>
-                <h3>Kleroi</h3>
-                <ul class="lots-list">@for (lot of lots.kleroi; track lot.name) { <li><span>{{ lot.name }}</span><span>{{ formatPosition(lot.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(lot.signIndex)" [alt]="zodiacNames[locale()][lot.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ lot.house ?? '—' }}</span></li> }</ul>
-                <h3>{{ locale() === 'it' ? 'Parti arabe' : 'Arabic parts' }}</h3>
-                @if (lots.parts) {
-                  @if (previousNewMoonResult()?.kind === 'ready') {
-                    <p role="status">{{ locale() === 'it' ? 'Luna nuova precedente calcolata con il provider locale; risultato sperimentale.' : 'Previous new moon calculated with the local provider; experimental result.' }}</p>
-                  } @else {
-                    <p>{{ locale() === 'it' ? 'Le formule che richiedono la luna nuova precedente sono omesse finché non viene calcolata.' : 'Formulas requiring the previous new moon are omitted until it is calculated.' }}</p>
-                    <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadPreviousNewMoon()">{{ locale() === 'it' ? 'Calcola luna nuova precedente' : 'Calculate previous new moon' }}</button>
-                    @if (previousNewMoonBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo luna nuova…' : 'Calculating new moon…' }}</p> }
-                    @if (previousNewMoonResult(); as moon) { @if (moon.kind !== 'ready') { <p role="alert">{{ locale() === 'it' ? 'Luna nuova non disponibile: verifica provider e copertura dei dati.' : 'New moon unavailable: check provider and data coverage.' }}</p> } }
-                  }
-                  <label>{{ locale() === 'it' ? 'Gruppo formule' : 'Formula group' }} <select [value]="arabicPartsGroup()" (change)="setArabicPartsGroup($any($event.target).value)"><option value="essentials">{{ locale() === 'it' ? 'Essenziali' : 'Essential' }}</option>@for (house of arabicHouseGroups; track house) { <option [value]="house">Abu Mashar · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ house }}</option> }</select></label>
-                  <ul class="lots-list">@for (part of arabicPartsRows(); track $index) { <li><span>{{ part.name }}<small>{{ part.formula }}</small><button type="button" class="secondary" [disabled]="mode() === 'synastry' || mode() === 'latitude' || chartDataOutdated()" [attr.aria-label]="(locale() === 'it' ? 'Mostra nel grafico: ' : 'Show on chart: ') + part.name" (click)="selectArabicWheel(part)">{{ locale() === 'it' ? 'Mostra nel grafico' : 'Show on chart' }}</button></span><span>{{ formatPosition(part.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(part.signIndex)" [alt]="zodiacNames[locale()][part.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ part.house ?? '—' }}</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna formula disponibile.' : 'No formula available.' }}</li> }</ul>
-                } @else { <p role="status">{{ locale() === 'it' ? 'Parti arabe non disponibili: mancano pianeti richiesti.' : 'Arabic parts unavailable: required planets are missing.' }}</p> }
-              } @else { <p role="status">{{ locale() === 'it' ? 'Risultati non disponibili: verifica tema, case e dati delle effemeridi.' : 'Results unavailable: check chart, houses and ephemeris data.' }}</p> }
-            }
-          </section>
-          <section class="settings-card fixed-stars">
-            <h2>{{ locale() === 'it' ? 'Stelle fisse' : 'Fixed stars' }}</h2>
-            <p>{{ locale() === 'it' ? 'Importa un catalogo compatibile con Studio: nessun catalogo è incluso. I contatti usano il metodo sperimentale di Studio e riguardano il tema natale.' : 'Import a Studio-compatible catalog: no catalog is included. Contacts use Studio’s experimental method and refer to the natal chart.' }}</p>
-            <label>{{ locale() === 'it' ? 'Catalogo stelle (JSON)' : 'Star catalog (JSON)' }} <input type="file" accept=".json,application/json" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event,'stars')"></label>
-            @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress><button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
-            @if (starImportResult(); as outcome) { <p role="status">{{ outcome === 'busy' || outcome === 'expired' ? importRecoveryMessage(outcome) : outcome === 'imported' ? (locale() === 'it' ? 'Catalogo installato. Calcola le stelle.' : 'Catalog installed. Calculate the stars.') : outcome === 'outcome_unknown' ? (locale() === 'it' ? 'Esito incerto: il catalogo potrebbe essere stato sostituito. Ricalcola le stelle o ripeti l’importazione.' : 'Outcome uncertain: the catalog may have been replaced. Recalculate the stars or retry the import.') : outcome === 'cancelled' ? (locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.') : (locale() === 'it' ? 'Importazione non riuscita: il catalogo precedente è conservato.' : 'Import failed: the previous catalog was retained.') }}</p> }
-            <button type="button" class="secondary" [disabled]="fixedStarsBusy() || previousNewMoonBusy() || ephemerisBusy() || chartDataOutdated()" (click)="loadFixedStars()">{{ locale() === 'it' ? 'Calcola stelle del tema' : 'Calculate chart stars' }}</button>
+          <section class="settings-card fixed-stars"><details><summary>{{ locale() === 'it' ? 'Filtri ed elenco stelle' : 'Star filters and list' }}</summary>
+            <p>{{ locale() === 'it' ? 'Contatti delle stelle con il tema natale.' : 'Fixed-star contacts with the natal chart.' }}</p>
             @if (fixedStarsBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo stelle…' : 'Calculating stars…' }}</p> }
             @if (fixedStarsResult(); as stars) {
               @if (stars.kind === 'ready') {
                 <p>{{ locale() === 'it' ? 'Disponibili' : 'Available' }}: {{ stars.stars.length }} · {{ locale() === 'it' ? 'Non disponibili' : 'Unavailable' }}: {{ stars.unavailableCount }}</p>
-                <button type="button" class="secondary" [attr.aria-pressed]="showFixedStarsOnWheel()" (click)="showFixedStarsOnWheel.set(!showFixedStarsOnWheel())">{{ showFixedStarsOnWheel() ? (locale() === 'it' ? 'Nascondi stelle dal grafico' : 'Hide stars on chart') : (locale() === 'it' ? 'Mostra stelle sul grafico' : 'Show stars on chart') }}</button>
                 @if (showFixedStarsOnWheel()) { <p role="status">{{ locale() === 'it' ? 'Grafico natale: al massimo le prime 32 corrispondenze. Cerca o filtra per scegliere le stelle; i marcatori sono sospesi nei confronti.' : 'Natal chart: at most the first 32 matches. Search or filter to select stars; markers are paused in comparisons.' }}</p> }
                 <label>{{ locale() === 'it' ? 'Cerca stella o costellazione' : 'Search star or constellation' }} <input type="search" maxlength="80" [value]="fixedStarSearch()" (input)="fixedStarSearch.set($any($event.target).value)"></label>
                 <label>{{ locale() === 'it' ? 'Magnitudine massima (vuoto: tutte)' : 'Maximum magnitude (empty: all)' }} <input type="number" min="-10" max="20" step="any" [value]="fixedStarMagnitudeLimit() ?? ''" (change)="setFixedStarMagnitude($any($event.target))"></label>
@@ -277,9 +171,54 @@
                     }
                   </dl>
                 </details></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna stella disponibile.' : 'No stars available.' }}</li> }</ul>
-              } @else if (stars.kind === 'catalog_missing') { <p role="status">{{ locale() === 'it' ? 'Importa prima un catalogo compatibile.' : 'Import a compatible catalog first.' }}</p> }
+              } @else if (stars.kind === 'catalog_missing') { <p role="status">{{ locale() === 'it' ? 'Catalogo stelle non disponibile.' : 'Star catalog unavailable.' }}</p> }
               @else { <p role="alert">{{ stars.kind === 'catalog_invalid' ? (locale() === 'it' ? 'Catalogo stelle non valido.' : 'Invalid star catalog.') : (locale() === 'it' ? 'Calcolo stelle non disponibile: verifica le effemeridi e la data.' : 'Star calculation unavailable: check ephemeris data and date.') }}</p> }
             }
+          </details>
+          </section>
+          }
+          @if (chartPanel() === 'latitude') { <p>{{ locale() === 'it' ? 'I corpi con latitudine esattamente zero non sono disegnati.' : 'Bodies at exactly zero latitude are not drawn.' }}</p> }
+          }
+          @if (chartPanel() === 'aspects') {
+          <section class="settings-card aspect-table">
+            <h2>{{ locale() === 'it' ? 'Aspetti' : 'Aspects' }}</h2>
+            @if (effectiveMode() === 'synastry') {
+              <div role="group" [attr.aria-label]="locale() === 'it' ? 'Direzione della sinastria' : 'Synastry direction'">
+                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'A_TO_B'" (click)="synastryDirection.set('A_TO_B')">{{ locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison' }}</button>
+                <button type="button" class="secondary" [attr.aria-pressed]="synastryDirection() === 'B_TO_A'" (click)="synastryDirection.set('B_TO_A')">{{ locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart' }}</button>
+              </div>
+              <p>{{ locale() === 'it' ? 'La direzione si applica alla lista degli aspetti; il tema e il confronto mantengono la posizione sulla ruota.' : 'The direction applies to the aspect list; the chart and comparison keep their positions on the wheel.' }}</p>
+            }
+            @if (!chartSettings().showAspects) { <p>{{ locale() === 'it' ? 'Le linee degli aspetti sono nascoste nel grafico.' : 'Aspect lines are hidden on the chart.' }}</p> }
+            <details class="natal-aspects" open>
+              <summary><h3>{{ locale() === 'it' ? 'Aspetti del tema' : 'Chart aspects' }} ({{ natalAspectRows().length }})</h3></summary>
+              @if (!natalAspectRows().length) { <p>{{ locale() === 'it' ? 'Nessun aspetto con le impostazioni attuali.' : 'No aspects with the current settings.' }}</p> }
+              <ul class="aspect-rows">@for (row of natalAspectRows(); track $index) { <li><span class="aspect-glyph" aria-hidden="true">{{ aspectSymbol(row.aspect) }}</span><span class="aspect-pair"><img class="celestial-glyph" [src]="pointGlyph(row.from)" [alt]="pointLabel(row.from, locale())"> → <img class="celestial-glyph" [src]="pointGlyph(row.to)" [alt]="pointLabel(row.to, locale())"><small>{{ aspectLabel(row.aspect, locale()) }}</small></span><span class="aspect-value">{{ formatOrb(row.orb) }} @if (row.trend) { <abbr [attr.title]="row.trend === 'applying' ? (locale() === 'it' ? 'Applicante' : 'Applying') : (locale() === 'it' ? 'Separante' : 'Separating')">{{ row.trend === 'applying' ? 'A' : 'S' }}</abbr> }</span></li> }</ul>
+            </details>
+            @if (effectiveMode() === 'transits' || effectiveMode() === 'synastry') {
+              <details open class="comparison-aspects"><summary><h3>{{ effectiveMode() === 'transits' ? (locale() === 'it' ? 'Transiti → tema' : 'Transits → chart') : (synastryDirection() === 'A_TO_B' ? (locale() === 'it' ? 'Tema → confronto' : 'Chart → comparison') : (locale() === 'it' ? 'Confronto → tema' : 'Comparison → chart')) }} ({{ comparisonAspectRows().length }})</h3></summary>
+                <ul class="aspect-rows">@for (row of comparisonAspectRows(); track $index) { <li><span class="aspect-glyph" aria-hidden="true">{{ aspectSymbol(row.aspect) }}</span><span class="aspect-pair"><img class="celestial-glyph" [src]="pointGlyph(row.from)" [alt]="pointLabel(row.from, locale())"> → <img class="celestial-glyph" [src]="pointGlyph(row.to)" [alt]="pointLabel(row.to, locale())"><small>{{ aspectLabel(row.aspect, locale()) }}</small></span><span class="aspect-value">{{ formatOrb(row.orb) }} @if (row.trend) { <abbr [attr.title]="row.trend === 'applying' ? (locale() === 'it' ? 'Applicante' : 'Applying') : (locale() === 'it' ? 'Separante' : 'Separating')">{{ row.trend === 'applying' ? 'A' : 'S' }}</abbr> }</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessun aspetto con le impostazioni attuali.' : 'No aspects with the current settings.' }}</li> }</ul>
+              </details>
+            }
+          </section>
+          }
+          @if (chartPanel() === 'tools') {
+          <section class="settings-card synods-card">
+            <h2>{{ locale() === 'it' ? 'Transiti sinodici' : 'Synodic transits' }}</h2>
+            <p>{{ locale() === 'it' ? 'Eventi sinodici registrati per il tema o il transito selezionato.' : 'Recorded synodic events for the selected chart or transit.' }}</p>
+            <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadSynods()">{{ locale() === 'it' ? 'Mostra sinodi registrati' : 'Show recorded synods' }}</button>
+            @if (synodBusy()) { <p role="status">{{ locale() === 'it' ? 'Lettura eventi…' : 'Reading events…' }}</p> }
+            @if (synodResult(); as result) {
+              @if (result.kind === 'ready') {
+                <p>{{ locale() === 'it' ? 'Ultimi eventi registrati per l’istante del confronto di transito, se presente; altrimenti per il tema.' : 'Last events recorded for the transit comparison instant, if present; otherwise for the chart.' }}</p>
+                <ul class="synod-list">@for (record of synodRows(); track record.body) { <li><div class="synod-title"><img class="celestial-glyph" [src]="pointGlyph(record.body)" alt=""><strong>{{ pointLabel(record.body,locale()) }}</strong><span>{{ record.phase ?? '—' }}</span></div>
+                  @if (record.phaseStatus) { <small>({{ record.phaseStatus === 'derived_from_recorded_thresholds' ? (locale() === 'it' ? 'fase ricavata dai dati registrati' : 'phase derived from recorded data') : (locale() === 'it' ? 'fase non disponibile' : 'phase unavailable') }})</small> }
+                  @for (item of synodInstants(record); track item.millis) { <button type="button" class="secondary" [disabled]="ephemerisImportBlocked()" (click)="openSynod(record,item.millis)">{{ item.label === 'start' ? (locale() === 'it' ? 'Inizio' : 'Start') : item.label }} · {{ synodTime(item.millis) }}</button> }
+                  @if (!synodInstants(record).length) { <span>{{ locale() === 'it' ? 'Data non disponibile' : 'Date unavailable' }}</span> }
+                </li> } @empty { <li>{{ locale() === 'it' ? 'Nessun evento disponibile.' : 'No events available.' }}</li> }</ul>
+              } @else { <p role="alert">{{ result.kind === 'archive_missing' ? (locale() === 'it' ? 'Archivio eventi non disponibile.' : 'Event archive unavailable.') : (locale() === 'it' ? 'Eventi non disponibili: verifica archivio e data.' : 'Events unavailable: check the archive and date.') }}</p> }
+            }
+            @if (overlayError()) { <p role="alert">{{ locale() === 'it' ? 'Impossibile calcolare il confronto per la data scelta.' : 'Could not calculate the comparison for that date.' }}</p> }
           </section>
           <section class="settings-card session-save">
             @if (runtime() === 'ios') {
@@ -332,24 +271,63 @@
               } @else { <p role="status">{{ locale() === 'it' ? 'Nessun sistema di case comune disponibile.' : 'No common house system available.' }}</p> }
             </section>
           }
+          @if (chartPanel() === 'dodecatemoria') {
+            <section class="settings-card projection-card" [attr.aria-label]="locale() === 'it' ? 'Dodecatemori nel grafico' : 'Dodecatemoria on chart'">
+              <button type="button" class="secondary" [disabled]="effectiveMode() === 'synastry' || !!arabicWheelSelection()" [attr.aria-pressed]="showWheelDodecatemoria() && effectiveMode() !== 'synastry' && !arabicWheelSelection()" (click)="showWheelDodecatemoria.set(!showWheelDodecatemoria())">{{ showWheelDodecatemoria() ? (locale() === 'it' ? 'Nascondi dodecatemori dal grafico' : 'Hide dodecatemoria from chart') : (locale() === 'it' ? 'Mostra dodecatemori nel grafico' : 'Show dodecatemoria on chart') }}</button>
+              @if (showWheelDodecatemoria()) { <label>{{ locale() === 'it' ? 'Dodecatemorio da mostrare' : 'Dodecatemorion to display' }} <select [disabled]="effectiveMode() === 'synastry'" [value]="dodecatemoriaPoint()" (change)="selectDodecatemoriaPoint($any($event.target).value)"><option value="tutti" [selected]="dodecatemoriaPoint() === 'tutti'">{{ locale() === 'it' ? 'Tutti i pianeti visibili' : 'All visible planets' }}</option>@for (point of availableDodecatemoriaPoints(); track point) { <option [value]="point" [selected]="dodecatemoriaPoint() === point">{{ pointLabel(point,locale()) }}</option> }</select></label> }
+              @if (showWheelDodecatemoria() && effectiveMode() === 'synastry') { <p role="status">{{ locale() === 'it' ? 'Dodecatemori sospesi durante la sinastria.' : 'Dodecatemoria paused during synastry.' }}</p> }
+            </section>
+            <section class="settings-card"><h2>{{ locale() === 'it' ? 'Dodecatemori' : 'Dodecatemoria' }}</h2>
+                <ul class="dodecatemoria-list">@for (point of dodecatemoria(); track point.name) {
+                  <li><img class="celestial-glyph" [src]="pointGlyph(point.name)" [alt]="pointLabel(point.name, locale())"><span>{{ formatPosition(point.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(point.signIndex)" [alt]="zodiacNames[locale()][point.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ point.house ?? '—' }}</span></li>
+                } @empty { <li>{{ locale() === 'it' ? 'Nessun dodecatemorio disponibile.' : 'No dodecatemoria available.' }}</li> }</ul>
+            </section>
+          }
+          @if (chartPanel() === 'kleroi') {
+            <section class="settings-card" [attr.aria-label]="locale() === 'it' ? 'Kleroi nel grafico' : 'Kleroi on chart'">
+              <button type="button" class="secondary" [disabled]="mode() !== 'natal' || chartDataOutdated() || !!arabicWheelSelection()" [attr.aria-pressed]="showWheelKleroi() && mode() === 'natal' && !chartDataOutdated() && !arabicWheelSelection()" (click)="showWheelKleroi.set(!showWheelKleroi())">{{ showWheelKleroi() ? (locale() === 'it' ? 'Nascondi kleroi dal grafico' : 'Hide kleroi from chart') : (locale() === 'it' ? 'Mostra kleroi nel grafico' : 'Show kleroi on chart') }}</button>
+              @if (showWheelKleroi() && mode() === 'natal' && !chartDataOutdated()) {
+                <label>{{ locale() === 'it' ? 'Kleroi da mostrare' : 'Kleroi to display' }} <select [value]="wheelKleroiFilter()" (change)="setWheelKleroiFilter($any($event.target).value)"><option value="all">{{ locale() === 'it' ? 'Tutti' : 'All' }}</option><option value="principal">{{ locale() === 'it' ? 'Principali' : 'Principal' }}</option><option value="planetary">{{ locale() === 'it' ? 'Planetari' : 'Planetary' }}</option></select></label>
+                <p>{{ locale() === 'it' ? 'Metodo sperimentale Studio. Le sorti senza dati non sono mostrate.' : 'Experimental Studio method. Lots without data are omitted.' }}</p>
+                @if (!wheelKleroi().length) { <p role="status">{{ locale() === 'it' ? 'Nessun kleros disponibile per questo gruppo.' : 'No kleros available in this group.' }}</p> }
+              }
+              @if (showWheelKleroi() && (mode() !== 'natal' || chartDataOutdated())) { <p role="status">{{ locale() === 'it' ? 'Kleroi sospesi: usa un tema aggiornato senza confronto.' : 'Kleroi paused: use an up-to-date chart without comparison.' }}</p> }
+            </section>
+          <section class="settings-card lots-card">
+            <h2>{{ locale() === 'it' ? 'Kleroi e parti arabe' : 'Kleroi and Arabic parts' }}</h2>
+            <button type="button" class="secondary" [attr.aria-pressed]="showChartLots()" (click)="showChartLots.set(!showChartLots())">{{ showChartLots() ? (locale() === 'it' ? 'Nascondi risultati' : 'Hide results') : (locale() === 'it' ? 'Mostra risultati' : 'Show results') }}</button>
+            @if (showChartLots()) {
+              @if (chartLotsResult(); as lots) {
+                <p>{{ locale() === 'it' ? 'Metodo sperimentale Studio: giorno/notte dalla longitudine del Sole rispetto all’Ascendente, non dall’altezza solare.' : 'Experimental Studio method: day/night from Sun longitude relative to the Ascendant, not solar altitude.' }} {{ lots.sect === 'DAY' ? (locale() === 'it' ? 'Diurno.' : 'Day.') : (locale() === 'it' ? 'Notturno.' : 'Night.') }}</p>
+                <h3>Kleroi</h3>
+                <ul class="lots-list">@for (lot of lots.kleroi; track lot.name) { <li><span>{{ lot.name }}</span><span>{{ formatPosition(lot.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(lot.signIndex)" [alt]="zodiacNames[locale()][lot.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ lot.house ?? '—' }}</span></li> }</ul>
+                <h3>{{ locale() === 'it' ? 'Parti arabe' : 'Arabic parts' }}</h3>
+                @if (lots.parts) {
+                  @if (previousNewMoonResult()?.kind === 'ready') {
+                    <p role="status">{{ locale() === 'it' ? 'Luna nuova precedente calcolata con il provider locale; risultato sperimentale.' : 'Previous new moon calculated with the local provider; experimental result.' }}</p>
+                  } @else {
+                    <p>{{ locale() === 'it' ? 'Le formule che richiedono la luna nuova precedente sono omesse finché non viene calcolata.' : 'Formulas requiring the previous new moon are omitted until it is calculated.' }}</p>
+                    <button type="button" class="secondary" [disabled]="ephemerisImportBlocked() || chartDataOutdated()" (click)="loadPreviousNewMoon()">{{ locale() === 'it' ? 'Calcola luna nuova precedente' : 'Calculate previous new moon' }}</button>
+                    @if (previousNewMoonBusy()) { <p role="status">{{ locale() === 'it' ? 'Calcolo luna nuova…' : 'Calculating new moon…' }}</p> }
+                    @if (previousNewMoonResult(); as moon) { @if (moon.kind !== 'ready') { <p role="alert">{{ locale() === 'it' ? 'Luna nuova non disponibile: verifica provider e copertura dei dati.' : 'New moon unavailable: check provider and data coverage.' }}</p> } }
+                  }
+                  <label>{{ locale() === 'it' ? 'Gruppo formule' : 'Formula group' }} <select [value]="arabicPartsGroup()" (change)="setArabicPartsGroup($any($event.target).value)"><option value="essentials">{{ locale() === 'it' ? 'Essenziali' : 'Essential' }}</option>@for (house of arabicHouseGroups; track house) { <option [value]="house">Abu Mashar · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ house }}</option> }</select></label>
+                  <ul class="lots-list">@for (part of arabicPartsRows(); track $index) { <li><span>{{ part.name }}<small>{{ part.formula }}</small><button type="button" class="secondary" [disabled]="mode() === 'synastry' || mode() === 'latitude' || chartDataOutdated()" [attr.aria-label]="(locale() === 'it' ? 'Mostra nel grafico: ' : 'Show on chart: ') + part.name" (click)="selectArabicWheel(part)">{{ locale() === 'it' ? 'Mostra nel grafico' : 'Show on chart' }}</button></span><span>{{ formatPosition(part.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(part.signIndex)" [alt]="zodiacNames[locale()][part.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ part.house ?? '—' }}</span></li> } @empty { <li>{{ locale() === 'it' ? 'Nessuna formula disponibile.' : 'No formula available.' }}</li> }</ul>
+                } @else { <p role="status">{{ locale() === 'it' ? 'Parti arabe non disponibili: mancano pianeti richiesti.' : 'Arabic parts unavailable: required planets are missing.' }}</p> }
+              } @else { <p role="status">{{ locale() === 'it' ? 'Risultati non disponibili: verifica tema, case e dati delle effemeridi.' : 'Results unavailable: check chart, houses and ephemeris data.' }}</p> }
+            }
+          </section>
+          }
           @if (chartPanel() === 'elements') {
             <section class="settings-card elements-card"><h2>{{ locale() === 'it' ? 'Elementi' : 'Elements' }}</h2>
               <p>{{ locale() === 'it' ? 'Distribuzione dei dieci pianeti nei segni.' : 'Distribution of the ten planets by sign.' }}</p>
               <div class="element-grid">@for (group of elementGroups(); track group.id) {
                 <div class="element-item"><strong>{{ elementNames[locale()][group.id] }}</strong><span class="element-count">{{ group.points.length }}</span><small>@for (point of group.points; track point) { <img class="celestial-glyph" [src]="pointGlyph(point)" [alt]="pointLabel(point, locale())"> } @empty { — }</small></div>
               }</div>
-              <button class="secondary dodecatemoria-toggle" type="button" [attr.aria-expanded]="showDodecatemoria()" aria-controls="dodecatemoria-list" (click)="showDodecatemoria.set(!showDodecatemoria())">{{ showDodecatemoria() ? (locale() === 'it' ? 'Nascondi dodecatemori' : 'Hide dodecatemoria') : (locale() === 'it' ? 'Mostra dodecatemori' : 'Show dodecatemoria') }}</button>
-              <div id="dodecatemoria-list" [hidden]="!showDodecatemoria()">
-                <h3>{{ locale() === 'it' ? 'Dodecatemori' : 'Dodecatemoria' }}</h3>
-                <ul class="dodecatemoria-list">@for (point of dodecatemoria(); track point.name) {
-                  <li><img class="celestial-glyph" [src]="pointGlyph(point.name)" [alt]="pointLabel(point.name, locale())"><span>{{ formatPosition(point.degreeInSign) }} <img class="celestial-glyph" [src]="zodiacGlyph(point.signIndex)" [alt]="zodiacNames[locale()][point.signIndex]"> · {{ locale() === 'it' ? 'Casa' : 'House' }} {{ point.house ?? '—' }}</span></li>
-                } @empty { <li>{{ locale() === 'it' ? 'Nessun dodecatemorio disponibile.' : 'No dodecatemoria available.' }}</li> }</ul>
-              </div>
             </section>
           }
         } @else {
-          <p role="alert">@if (result.kind === 'out_of_range') { {{ locale() === 'it' ? 'Data non coperta dalle effemeridi.' : 'Date outside ephemeris coverage.' }} } @else if (result.kind === 'provider_unavailable') { {{ locale() === 'it' ? 'Effemeridi non disponibili. Importa i dati nelle opzioni.' : 'Ephemeris data unavailable. Import data in settings.' }} } @else { {{ locale() === 'it' ? 'Calcolo non disponibile.' : 'Calculation unavailable.' }} }</p>
-          @if (result.kind === 'provider_unavailable') { <button class="secondary" type="button" (click)="navigate('settings'); openSetting('de441')">{{ locale() === 'it' ? 'Effemeridi DE441' : 'DE441 ephemeris' }}</button> }
+          <p role="alert">@if (result.kind === 'out_of_range') { {{ locale() === 'it' ? 'Data non coperta dalle effemeridi.' : 'Date outside ephemeris coverage.' }} } @else if (result.kind === 'provider_unavailable') { {{ locale() === 'it' ? 'Dati astrologici non disponibili.' : 'Astrological data unavailable.' }} } @else { {{ locale() === 'it' ? 'Calcolo non disponibile.' : 'Calculation unavailable.' }} }</p>
           <button class="secondary" type="button" (click)="retryStartup()">{{ locale() === 'it' ? 'Riprova' : 'Retry' }}</button>
         }
       }
@@ -472,7 +450,7 @@
         @if (archiveState(); as archive) {
           @if (archive.kind === 'ready') {
             @if (!archive.charts.length) { <p>{{ locale() === 'it' ? 'Nessun tema salvato.' : 'No saved charts.' }}</p> }
-            @if (archive.charts.length) { <label>{{ locale() === 'it' ? 'Cerca nell’archivio' : 'Search archive' }} <input type="search" maxlength="80" [value]="archiveQuery()" (input)="archiveQuery.set($any($event.target).value)"></label> }
+            @if (archive.charts.length) { <label class="archive-search">{{ locale() === 'it' ? 'Cerca nell’archivio' : 'Search archive' }} <input type="search" maxlength="80" [value]="archiveQuery()" (input)="archiveQuery.set($any($event.target).value)"></label> }
             @if (archive.charts.length && !visibleArchive().length) { <p>{{ locale() === 'it' ? 'Nessun tema corrispondente.' : 'No matching charts.' }}</p> }
             @for (chart of visibleArchive(); track chart.id) {
               <div class="session-row"><div><strong>{{ chart.name || (locale() === 'it' ? 'Tema senza nome' : 'Untitled chart') }}</strong><small>{{ chart.utcIso }} · {{ chart.timeZone }} @if (chart.placeName) { · {{ chart.placeName }} }</small></div>
@@ -568,7 +546,7 @@
       </section>
     } @else {
       @if (settingsPage(); as page) {
-        <section class="section-head settings-heading"><button class="back-button" type="button" [disabled]="ephemerisBusy()" (click)="settingsPage.set(null)">‹ {{ locale() === 'it' ? 'Opzioni' : 'Settings' }}</button><h1>{{ settingTitle(page) }}</h1></section>
+        <section class="section-head settings-heading"><button class="back-button" type="button" [disabled]="ephemerisBusy()" (click)="backFromSettings()">‹ {{ locale() === 'it' ? 'Opzioni' : 'Settings' }}</button><h1>{{ settingTitle(page) }}</h1></section>
         @if (page === 'appearance') {
           <section class="settings-card option-detail">
             <label><input type="radio" name="theme" [checked]="theme() === 'light'" [disabled]="!preferencesReady()" (change)="setTheme('light')"> {{ locale() === 'it' ? 'Chiaro' : 'Light' }}</label>
@@ -596,35 +574,6 @@
           @if (preferencesReady()) { <vs-chart-settings [section]="page" [settings]="chartSettings()" [locale]="locale()" (settingsChange)="setChartSettings($event)" /> }
         } @else if (page === 'licenses') {
           <section class="settings-card"><p class="catalog-credit">Noto Sans Symbols / Symbols 2 · <a href="https://openfontlicense.org/" target="_blank" rel="noreferrer noopener">SIL Open Font License 1.1</a></p></section>
-        } @else {
-          <section class="settings-card option-detail">
-            @if (ephemeris(); as data) {
-              @if (page === 'de441') {
-          <p role="status">{{ data.available ? (locale() === 'it' ? 'Motore disponibile' : 'Engine available') : (locale() === 'it' ? 'Motore non disponibile' : 'Engine unavailable') }}@if (data.installedBytes) { · {{ (data.installedBytes / 1048576).toFixed(1) }} MB }</p>
-          @if (data.startJulianDayTdb !== null && data.endJulianDayTdb !== null) { <p>{{ locale() === 'it' ? 'Intervallo del file (TDB)' : 'File coverage (TDB)' }}: {{ coverageDate(data.startJulianDayTdb) }} – {{ coverageDate(data.endJulianDayTdb) }}. {{ locale() === 'it' ? 'Il modello temporale può ridurre questo intervallo.' : 'The time model may narrow this range.' }}</p> }
-          <label>{{ data.installedBytes ? (locale() === 'it' ? 'Aggiorna file DE441' : 'Update DE441 file') : (locale() === 'it' ? 'Importa file DE441' : 'Import DE441 file') }} <input type="file" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event)"></label>
-              } @else if (page === 'usno') {
-          <p>{{ locale() === 'it' ? 'Seleziona insieme deltat.data e historic_deltat.data; aggiungi deltat.preds per includere le previsioni. Ogni file può pesare al massimo 4 MiB. Per aggiornare, seleziona nuovamente il gruppo completo.' : 'Select deltat.data and historic_deltat.data together; add deltat.preds to include predictions. Each file is limited to 4 MiB. To update, select the complete set again.' }}</p>
-          @if (data.usno; as usno) { <p>{{ locale() === 'it' ? 'Tabelle installate' : 'Tables installed' }}: {{ coverageDate(usno.startJulianDayUt) }} – {{ coverageDate(usno.endJulianDayUt) }} · {{ usno.predictions ? (locale() === 'it' ? 'previsioni incluse' : 'predictions included') : (locale() === 'it' ? 'senza previsioni' : 'no predictions') }}. {{ locale() === 'it' ? 'Il calcolo è disponibile dal 1900 e nei limiti del file DE441.' : 'Calculation is supported from 1900 and within the DE441 file coverage.' }}</p> } @else { <p>{{ locale() === 'it' ? 'Nessun gruppo USNO importato.' : 'No USNO set imported.' }}</p> }
-          <label>{{ data.usno ? (locale() === 'it' ? 'Aggiorna tabelle USNO' : 'Update USNO tables') : (locale() === 'it' ? 'Importa tabelle USNO' : 'Import USNO tables') }} <input type="file" multiple [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event, 'usno')"></label>
-              } @else {
-          @if (data.chiron; as chiron) { <p>{{ locale() === 'it' ? 'File installato (TDB)' : 'File installed (TDB)' }}: {{ coverageDate(chiron.startJulianDayTdb) }} – {{ coverageDate(chiron.endJulianDayTdb) }}</p> } @else { <p>{{ locale() === 'it' ? 'Nessun file Chirone importato.' : 'No Chiron file imported.' }}</p> }
-          <label>{{ data.chiron ? (locale() === 'it' ? 'Aggiorna file Chirone' : 'Update Chiron file') : (locale() === 'it' ? 'Importa file Chirone' : 'Import Chiron file') }} <input type="file" [disabled]="ephemerisImportBlocked()" (change)="selectEphemeris($event, 'chiron')"></label>
-              }
-          @if (ephemerisBusy()) { <p role="status">{{ locale() === 'it' ? 'Importazione' : 'Importing' }}: {{ ephemerisProgress() }}%</p><progress max="100" [value]="ephemerisProgress()"></progress> <button type="button" (click)="cancelEphemeris()">{{ locale() === 'it' ? 'Annulla' : 'Cancel' }}</button> }
-          @if (ephemerisResult(); as result) { <p role="status">@switch (result) {
-            @case ('imported') { {{ locale() === 'it' ? 'File installato. Ricalcola le carte già aperte per usare i nuovi dati.' : 'File installed. Recalculate open charts to use the new data.' }} }
-            @case ('cancelled') { {{ locale() === 'it' ? 'Importazione annullata.' : 'Import cancelled.' }} }
-            @case ('busy') { {{ importRecoveryMessage('busy') }} }
-            @case ('expired') { {{ importRecoveryMessage('expired') }} }
-            @case ('outcome_unknown') { {{ locale() === 'it' ? 'Esito incerto: i dati potrebbero essere stati sostituiti. Ricalcola le carte aperte o ripeti l’importazione.' : 'Outcome uncertain: the data may have been replaced. Recalculate open charts or retry the import.' }} }
-            @case ('invalid_file') { {{ locale() === 'it' ? 'File non valido o incompleto per questo motore.' : 'File is invalid or incomplete for this engine.' }} }
-            @case ('invalid_size') { {{ locale() === 'it' ? 'Dimensione dei dati non supportata.' : 'Unsupported data size.' }} }
-            @case ('missing_usno_files') { {{ locale() === 'it' ? 'Seleziona insieme i due file USNO richiesti e, se desideri, il file delle previsioni; controlla nomi e dimensioni.' : 'Select both required USNO files together and optionally the predictions file; check their names and sizes.' }} }
-            @default { {{ locale() === 'it' ? 'Importazione non riuscita. Controlla lo spazio disponibile e riprova.' : 'Import failed. Check available storage and try again.' }} }
-          }</p> }
-            } @else { <p>{{ locale() === 'it' ? 'Dati effemeridi non disponibili.' : 'Ephemeris data unavailable.' }}</p> }
-          </section>
         }
       } @else {
         <section class="section-head"><h1>{{ t('settingsTitle') }}</h1></section>

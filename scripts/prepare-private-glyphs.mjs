@@ -38,5 +38,7 @@ for(const body of planets) {
 for(const lot of ['Tyche','Daimon','Basis','Ananke','Eros','Hermes','Tolma','Nike','Nemesi'])
   await stage(`img/simboli-bianchi/elementi-celesti/${lot}.png`);
 for(let sign=1;sign<=12;sign++) await stage(`img/simboli-bianchi/segni/${String(sign).padStart(2,'0')}.png`);
+// The colour skins use the same central solar resonator as Desktop.
+await stage('img/risuonatore-solare-vetro-satinato.png');
 await writeFile(join(output,'manifest.json'),JSON.stringify({schemaVersion:1,usage:'private-local-only',files},null,2)+'\n');
 console.log(`Staged ${files.length} individually verified private glyphs for local builds.`);

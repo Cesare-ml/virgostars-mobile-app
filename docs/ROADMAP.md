@@ -27,7 +27,7 @@ Le proposte relative alle API e ai sensori nativi sono raccolte in [Native Astro
 - [ ] Android toolchain initialized, physical/emulator smoke test
 
 ## M1 — Android demo with legitimate computed charts
-Prototype: VirgoStars-Ephemeris provider, manual DE441/USNO/Chiron import and update, shared Functions adapter and Charts renderer with open-font glyphs and synthetic fallback artwork integrated. Automated data delivery and physical-device rendering remain open; the maintainer will validate astrological results manually for the MVP.
+Prototype: VirgoStars-Ephemeris provider, Desktop base ephemeris and supporting data packaged for Android, shared Functions adapter and Charts renderer integrated. Downloading additional date packs and detailed physical-device rendering checks remain open; the maintainer will validate astrological results manually for the MVP.
 - [ ] Validate `astrological-charts` touch gestures, DPI, memory and WebGL restoration
   - Emulator smoke: house-system change, landscape state preservation and simulated WebGL loss/restoration passed; touch, memory and physical-device testing remain open.
   - The result list shows signs, truncated degrees, retrograde marks and houses; one emulator case confirmed synchronization after changing house systems and navigating away and back.
