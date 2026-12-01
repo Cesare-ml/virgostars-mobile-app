@@ -5,6 +5,21 @@ version keeps the existing features, adds account sign-in and chart sync and
 dodecatemoria, improves the interface, then proceeds to Android publication
 after the application and release gates are ready.
 
+## MVP scope decision — 1 December 2026
+
+The first MVP is Android-only. iPhone and iOS are outside its scope; existing
+iOS workflows are retained for later work. The app connects to the same
+VirgoStars backend used by the other services: references below to an "Android
+backend" mean Android-specific routes, permissions and configuration within
+that shared backend, not a separate service.
+
+The maintainer will validate astrological behavior manually by using the app;
+separate independent scientific validation is not an MVP prerequisite. An
+additional asset-review step is not included in the MVP scope by maintainer
+decision. These decisions do not record a completed test or establish the
+legal status of any asset. The requested account and synchronization work,
+working Android builds, and practical device testing remain in scope.
+
 ## Implemented in this working tree
 
 - A fixed-star list can import a user-supplied Desktop-compatible catalogue and
@@ -431,12 +446,14 @@ Before enabling the Android path:
 
 ## Android release gate
 
-The current local build uses privately approved glyphs not cleared for public
-redistribution, while required ephemeris files are separately supplied. Resolve
-asset and data distribution rights and provide a usable data-provisioning path;
-perform Android accessibility, device, privacy and security checks; then prepare
-the signed Play artifact and store listing with the maintainer. No publication
-or signing is performed by this checkpoint.
+Required ephemeris files are separately supplied; provide a usable data-provisioning
+path. The maintainer will validate the astrological features manually using the
+app. Complete the Android account and sync flow, device, privacy and security
+checks, then prepare the Android distribution artifact and store listing with
+the maintainer if publication is requested. The maintainer has excluded a
+separate asset-review step from the MVP scope; existing source and licensing
+records are not changed by that scope decision. No publication or signing is
+performed by this checkpoint.
 
 Android's official guides describe [configuring App Links](https://developer.android.com/training/app-links/add-applinks)
 and [verifying their domain association](https://developer.android.com/training/app-links/verify-applinks).

@@ -4,8 +4,8 @@
 
 Experimental open-source client built with **Angular 20 + TypeScript + Tauri 2 + Rust**. This repository is a **bootstrap prototype**, not a released or production-ready astrology app.
 
-- **Android:** first supported development target.
-- **iOS:** macOS GitHub Actions compiles simulator previews; a separate workflow generates an **unsigned real-iPhone IPA for Sideloadly**, without Apple Developer credentials. iPhone installation/device testing and signed/TestFlight distribution require separate validation. See [iOS build guide](docs/IOS.md).
+- **Android:** sole target for the first MVP release.
+- **iOS:** outside the MVP. Existing macOS workflows for simulator previews and an unsigned iPhone IPA remain available for later work; see the [iOS build guide](docs/IOS.md).
 - **Offline-first goal:** Android has an experimental device-only encrypted chart archive; profiles and conflict-safe synchronization are planned.
 - **Present functionality:** responsive Italian/English shell, experimental native VirgoStars-Ephemeris calculation and an Android encrypted archive. The default build needs externally supplied DE441 data; without it the provider is unavailable. The calculated chart is displayed with the shared renderer and locally staged private VirgoStars glyphs; remaining graphics use locally generated synthetic placeholders; login and sync are not integrated.
 
