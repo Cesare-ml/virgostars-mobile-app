@@ -5,6 +5,10 @@ mod chart_calculation;
 mod moment_shortcut;
 mod fixed_stars;
 mod previous_new_moon;
+// Isolated Desktop catalog/transport port. It is not exposed to the UI until
+// the mobile calculation provider can actually consume installed packs.
+#[cfg(feature = "de441-pack-catalog")]
+mod de441_catalog;
 #[cfg(all(feature = "virgostars-ephemeris", not(feature = "swiss-ephemeris")))]
 mod synod_events;
 #[cfg(feature = "android-login-experimental")]
