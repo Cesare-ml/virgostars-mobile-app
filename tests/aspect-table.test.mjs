@@ -58,7 +58,7 @@ function sourced(sun,moon,sunSpeed,moonSpeed) {
   const data=chart(sun,moon), utcIso='2000-01-01T12:00:00.000Z';
   data.dataora=utcIso; data.planets.Sun.longitudeSpeed=sunSpeed; data.planets.Moon.longitudeSpeed=moonSpeed;
   const bodies=[['Sun',sun,sunSpeed],['Moon',moon,moonSpeed]].map(([id,longitudeDeg,longitudeSpeed])=>({id,longitudeDeg,longitudeSpeed,ephemerisSource:'jpl'}));
-  return {data,context:{utcIso,provider:{id:'virgostars_ephemeris',engineVersion:'core-0.1.0-6835e00'},chart:{julianDayUt:2451545,houseAngleFacts:{model:'iau2006_2000b_utc_as_ut1'},houses:[{ascendantDeg:200,mcDeg:290}],bodies}}};
+  return {data,context:{utcIso,provider:{id:'virgostars_ephemeris',engineVersion:'core-0.1.0-28f4ce8'},chart:{julianDayUt:2451545,houseAngleFacts:{model:'iau2006_2000b_utc_as_ut1'},houses:[{ascendantDeg:200,mcDeg:290}],bodies}}};
 }
 test('applying and separating use the pinned provider rates and the closest oriented branch',()=>{
   const settings=defaultChartSettings();

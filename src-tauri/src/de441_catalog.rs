@@ -11,7 +11,6 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use virgostars_ephemeris_packs as virgostars_ephemeris_core;
 use virgostars_ephemeris_core::calendar::{Calendar, CalendarDateTime, TimeScale};
 use virgostars_ephemeris_core::de441::{De441, JulianDateTdb};
 use virgostars_ephemeris_core::de441_pack_manager::{De441PackManager, De441PackSpec};

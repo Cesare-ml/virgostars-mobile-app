@@ -18,7 +18,7 @@ const OPPOSITES = [['osc. Apogee','osc. Perigee'],['mean Apogee','mean Perigee']
 
 function compatible(data:TemaRenderData, context:AspectMotionContext|undefined):boolean {
   const house=context?.chart.houses[0];
-  return !!context && context.provider.id === 'virgostars_ephemeris' && context.provider.engineVersion === 'core-0.1.0-6835e00' &&
+  return !!context && context.provider.id === 'virgostars_ephemeris' && context.provider.engineVersion === 'core-0.1.0-28f4ce8' &&
       !!house && data.as===house.ascendantDeg && data.mc===house.mcDeg && data.ds===(house.ascendantDeg+180)%360 && data.ic===(house.mcDeg+180)%360 &&
       !!context.chart.houseAngleFacts && context.chart.houseAngleFacts.model === 'iau2006_2000b_utc_as_ut1' &&
       context.utcIso === data.dataora && Number.isFinite(Date.parse(context.utcIso)) &&

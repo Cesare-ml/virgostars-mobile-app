@@ -12,7 +12,7 @@ export const EXTRA_HOUSE_SYSTEM_IDS = ['CAMPANUS', 'EQUAL_ASCENDANT', 'EQUAL_MID
 export async function assembleSharedHouses(chart:ChartSnapshotV1, provider:ChartProviderV1, request:ChartRequestV1): Promise<ChartSnapshotV1> {
   const facts = chart.houseAngleFacts;
   const epoch = Date.parse(request.utcIso);
-  if (provider.id !== 'virgostars_ephemeris' || provider.engineVersion !== 'core-0.1.0-6835e00' || !facts ||
+  if (provider.id !== 'virgostars_ephemeris' || provider.engineVersion !== 'core-0.1.0-28f4ce8' || !facts ||
       facts.model !== 'iau2006_2000b_utc_as_ut1' || !Number.isFinite(epoch) ||
       Math.abs(epoch - (chart.julianDayUt - 2_440_587.5) * 86_400_000) > 1 ||
       facts.latitudeDeg !== request.latMicro / 1e6 || facts.longitudeDegEast !== request.lngMicro / 1e6 ||
