@@ -1,5 +1,6 @@
 import { AfterViewInit, Component, ElementRef, EventEmitter, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, inject, signal } from '@angular/core';
 import { defaultOpzioniGrafico, GestoreImmagini, GraficoRenderService, TemaRender } from 'grafici-astrologici';
+import { Camera, Object3D, Vector3 } from 'three';
 import type { ChartProviderV1, ChartSnapshotV1, HouseSystemId } from '../native/chart-calculation-contract';
 import { nextPlanetSelection } from './planet-selection';
 import { buildTemaRenderData } from './tema-render-data';
@@ -123,12 +124,30 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     const next = nextPlanetSelection(this.chart.bodies, this.activePlanet, name);
     if (next !== this.activePlanet) this.planetChange.emit(next);
   };
+  private starTouchStart:{id:number;x:number;y:number}|null=null;
+  private readonly onStarTouchStart = (event:PointerEvent):void => {
+    if(event.pointerType==='touch') this.starTouchStart={id:event.pointerId,x:event.clientX,y:event.clientY};
+  };
   private readonly onStarTouch = (event:PointerEvent):void => {
-    if(event.pointerType==='touch' && this.fixedStars.length) {
-      // Reset hover so tapping the same marker after closing its card works.
-      this.surface.nativeElement.dispatchEvent(new PointerEvent('pointerleave'));
-      this.surface.nativeElement.dispatchEvent(new PointerEvent('pointermove',{pointerType:'touch',clientX:event.clientX,clientY:event.clientY,bubbles:true}));
-    }
+    const start=this.starTouchStart;this.starTouchStart=null;
+    if(event.pointerType!=='touch' || !start || start.id!==event.pointerId ||
+      Math.hypot(event.clientX-start.x,event.clientY-start.y)>10 || !this.fixedStars.length) return;
+    const {scene,camera}=this.renderer as unknown as {scene?:Object3D;camera?:Camera};
+    if(!scene || !camera) return;
+    const rect=this.surface.nativeElement.getBoundingClientRect();
+    if(rect.width<=0 || rect.height<=0) return;
+    scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+    let closest=18,id:number|null=null;
+    scene.traverse(object=>{
+      const candidate=object.userData?.['fixedStarId'];
+      if(!Number.isSafeInteger(candidate)) return;
+      const point=object.getWorldPosition(new Vector3()).project(camera);
+      if(point.z < -1 || point.z > 1) return;
+      const distance=Math.hypot(rect.left+(point.x+1)*rect.width/2-event.clientX,
+        rect.top+(1-point.y)*rect.height/2-event.clientY);
+      if(distance<closest) {closest=distance;id=candidate;}
+    });
+    if(id!==null) this.fixedStarSelect.emit(id);
   };
   ngAfterViewInit(): void {
     this.interactionsAvailable.set(typeof this.renderer.highlightPlanet === 'function' && typeof this.renderer.setPlanetInteractionListener === 'function');
@@ -149,6 +168,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
     canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     canvas.removeEventListener('pointerup', this.onStarTouch);
+    canvas.removeEventListener('pointerdown', this.onStarTouchStart);
     this.renderer.setFixedStarHoverListener(null);
     if (typeof this.renderer.setPlanetInteractionListener === 'function') this.renderer.setPlanetInteractionListener(null);
     this.renderer.ngOnDestroy();
@@ -205,6 +225,7 @@ export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy 
           if(id!==null && !this.disposed) this.zone.run(()=>this.fixedStarSelect.emit(id));
         });
         canvas.addEventListener('pointerup',this.onStarTouch);
+        canvas.addEventListener('pointerdown',this.onStarTouchStart);
         this.syncPlanetFocus();
         this.initialized = true;
         if (typeof ResizeObserver !== 'undefined') {

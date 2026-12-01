@@ -69,10 +69,17 @@ try {
   await canvas.scrollIntoViewIfNeeded();const newBox=await canvas.boundingBox();
   let touchHit=false;
   for(let dy=-9;dy<=9 && !touchHit;dy+=2) for(let dx=-9;dx<=9 && !touchHit;dx+=2) {
-    await canvas.evaluate((el,p)=>el.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch',clientX:p.x,clientY:p.y,bubbles:true})),{x:newBox.x+hit.x+dx,y:newBox.y+hit.y+dy});
+    await canvas.evaluate((el,p)=>{const event={pointerType:'touch',pointerId:7,clientX:p.x,clientY:p.y,bubbles:true};el.dispatchEvent(new PointerEvent('pointerdown',event));el.dispatchEvent(new PointerEvent('pointerup',event));},{x:newBox.x+hit.x+dx,y:newBox.y+hit.y+dy});
     touchHit=await page.locator('.selected-star').count()>0;
   }
   assert.ok(touchHit,'A star marker must respond to touch');
   assert.match(await page.locator('.selected-star').innerText(),/Synthetic star/);
+  await page.getByRole('button',{name:'Close star details'}).click();
+  await canvas.scrollIntoViewIfNeeded();const dragBox=await canvas.boundingBox();
+  await canvas.evaluate((el,p)=>{
+    el.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',pointerId:8,clientX:p.x,clientY:p.y,bubbles:true}));
+    el.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch',pointerId:8,clientX:p.x+30,clientY:p.y,bubbles:true}));
+  },{x:dragBox.x+hit.x,y:dragBox.y+hit.y});
+  assert.equal(await page.locator('.selected-star').count(),0,'scrolling must not select a star');
   console.log('Fixed-star wheel smoke passed: bundled resonator, markers and touch selection.');
 } finally {await browser.close();}
