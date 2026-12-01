@@ -229,12 +229,15 @@ pub struct AccountCreateReply { version:u8, status:&'static str }
 
 #[derive(Deserialize)]
 #[serde(tag="operation",rename_all="snake_case",deny_unknown_fields)]
-pub enum AccountFormDraftRequest { Read, Commit {expected:u64,draft:Option<serde_json::Value>} }
+pub enum AccountFormDraftRequest { Read, Commit {binding:String,expected:u64,draft:Option<serde_json::Value>} }
+#[cfg(feature="android-write-sync-experimental")]
+#[derive(Serialize)]
+pub struct AccountFormDraftView {#[serde(flatten)] state:crate::android_account_form_draft::DraftState,binding:String}
 #[derive(Serialize)]
 pub struct AccountFormDraftReply {
     version:u8,status:&'static str,
     #[cfg(feature="android-write-sync-experimental")]
-    state:Option<crate::android_account_form_draft::DraftState>,
+    state:Option<AccountFormDraftView>,
     #[cfg(not(feature="android-write-sync-experimental"))]
     state:Option<()>,
 }
@@ -251,19 +254,19 @@ pub async fn account_form_draft(request:AccountFormDraftRequest)->AccountFormDra
                 let keys=AndroidKeyStore::new(&folder.join("account-form-draft-key-v1"));
                 match request {
                     AccountFormDraftRequest::Read=>coordinator.read_form_draft(&store,&keys,Instant::now()),
-                    AccountFormDraftRequest::Commit{expected,draft}=>{
+                    AccountFormDraftRequest::Commit{binding,expected,draft}=>{
                         let draft=match draft {
                             Some(value)=>{
                                 if value.to_string().len()>16*1024 {return Err(DraftError::Invalid);}
                                 Some(serde_json::from_value::<FormDraft>(value).map_err(|_|DraftError::Invalid)?)
                             },None=>None,
                         };
-                        coordinator.commit_form_draft(&store,&keys,expected,draft,Instant::now)
+                        coordinator.commit_form_draft(&store,&keys,&binding,expected,draft,Instant::now)
                     }
                 }
             })();
             match result {
-                Ok(state)=>AccountFormDraftReply{version:1,status:"ok",state:Some(state)},
+                Ok((state,binding))=>AccountFormDraftReply{version:1,status:"ok",state:Some(AccountFormDraftView{state,binding})},
                 Err(error)=>AccountFormDraftReply{version:1,state:None,status:match error {
                     DraftError::Authorization=>"authorization",DraftError::Locked=>"locked",DraftError::Corrupt=>"corrupt",
                     DraftError::Conflict=>"conflict",DraftError::Invalid=>"invalid_request",DraftError::Unavailable=>"unconfirmed",

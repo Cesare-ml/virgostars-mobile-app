@@ -338,8 +338,15 @@ compare-and-swap. A discard is a revisioned tombstone so an older delayed
 write cannot restore it. Missing keys, tampering, expiry and cross-profile file
 substitution fail closed. An explicitly permissioned experimental native IPC
 uses the current verified session rather than accepting a profile from the
-WebView. The form UI does not call it yet, so it does not by itself establish
-autosave, draft restoration, device recovery or permission to write a chart.
+WebView. A non-authorizing session fingerprint binds each commit to the exact
+native grant and profile that produced the read, so delayed IPC cannot write a
+previous account's form under a later account. The experimental form can save
+and resume an account-derived draft; a serial queue coalesces rapid changes. A
+lost reply is accepted only after exact session, revision and content readback;
+a competing version blocks further writes instead of overwriting it. The last
+write can still be interrupted by process termination, and autosave and account
+switching have not been verified on physical devices. Saving a completed copy
+creates an explicitly labelled device-local chart; it does not write online.
 
 For a linked chart absent from the verified snapshot, the user can explicitly
 keep the existing chart on the device and unlink it. The operation revalidates

@@ -518,23 +518,23 @@ impl LoginCoordinator {
 
     #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn read_form_draft(&self,store:&crate::android_account_form_draft::DraftStore,keys:&dyn KeyStore,now:Instant)
-        ->Result<crate::android_account_form_draft::DraftState,crate::android_account_form_draft::DraftError> {
+        ->Result<(crate::android_account_form_draft::DraftState,String),crate::android_account_form_draft::DraftError> {
         use crate::android_account_form_draft::DraftError;
         let state=self.state.lock().map_err(|_|DraftError::Unavailable)?;
         let State::Connected(session)=&*state else{return Err(DraftError::Authorization);};
-        store.read(session,keys,now)
+        Ok((store.read(session,keys,now)?,draft_session_binding(session)))
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
     pub(crate) fn commit_form_draft(&self,store:&crate::android_account_form_draft::DraftStore,keys:&dyn KeyStore,
-        expected:u64,draft:Option<crate::android_account_form_draft::FormDraft>,now:impl Fn()->Instant)
-        ->Result<crate::android_account_form_draft::DraftState,crate::android_account_form_draft::DraftError> {
+        binding:&str,expected:u64,draft:Option<crate::android_account_form_draft::FormDraft>,now:impl Fn()->Instant)
+        ->Result<(crate::android_account_form_draft::DraftState,String),crate::android_account_form_draft::DraftError> {
         use crate::android_account_form_draft::DraftError;
         let state=self.state.lock().map_err(|_|DraftError::Unavailable)?;
         let State::Connected(session)=&*state else{return Err(DraftError::Authorization);};
-        if session.remaining_seconds(now())==0 {return Err(DraftError::Authorization);}
+        if session.remaining_seconds(now())==0 || binding!=draft_session_binding(session) {return Err(DraftError::Authorization);}
         store.provision_key(keys)?;
-        store.commit(session,keys,expected,draft,now)
+        Ok((store.commit(session,keys,expected,draft,now)?,binding.to_owned()))
     }
 
     #[cfg(feature = "android-write-sync-experimental")]
@@ -614,6 +614,17 @@ impl LoginCoordinator {
         let (_,snapshot)=cache.prepare(session,cache_keys,now()).map_err(|_|"unavailable")?;
         crate::chart_archive::chart_archive_inbound::resolve_with_merge(paths,archive_keys,session,&snapshot.ok_or("unavailable")?,transport,id,reviewed,target,payload,now)
     }
+}
+/// A session-scoped, non-authorizing fingerprint. It binds delayed draft IPC
+/// to the exact native grant and profile without sending either to the UI.
+#[cfg(feature = "android-write-sync-experimental")]
+fn draft_session_binding(session:&VerifiedSession)->String {
+    use sha2::{Digest,Sha256};
+    let mut hash=Sha256::new();hash.update(b"virgostars-form-draft-session-v1\0");
+    hash.update(session.profile_ref().as_bytes());hash.update(session.bearer().as_bytes());
+    let mut value=String::with_capacity(64);
+    for byte in hash.finalize() {use std::fmt::Write as _;let _=write!(value,"{byte:02x}");}
+    value
 }
 fn map_refresh(error: RefreshError) -> CoordinatorError {
     match error {
@@ -842,13 +853,15 @@ mod tests {
         *coordinator.state.lock().unwrap()=State::Connected(Arc::new(first));
         let draft:FormDraft=serde_json::from_value(serde_json::json!({"sourceChartId":"11111111-1111-4111-8111-111111111111",
             "name":"Synthetic","utc":"2001-02-","timeZone":"UTC","occurrence":"","latitude":"0","longitude":"0","placeQuery":"","place":null})).unwrap();
-        coordinator.commit_form_draft(&store,&keys,0,Some(draft),||now).unwrap();
+        let (_,binding)=coordinator.read_form_draft(&store,&keys,now).unwrap();
+        coordinator.commit_form_draft(&store,&keys,&binding,0,Some(draft.clone()),||now).unwrap();
         server.profile=OTHER;let other=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
         *coordinator.state.lock().unwrap()=State::Connected(Arc::new(other));
-        assert_eq!(serde_json::to_value(coordinator.read_form_draft(&store,&keys,now).unwrap()).unwrap()["revision"],0);
+        assert!(matches!(coordinator.commit_form_draft(&store,&keys,&binding,0,Some(draft),||now),Err(DraftError::Authorization)));
+        assert_eq!(serde_json::to_value(coordinator.read_form_draft(&store,&keys,now).unwrap().0).unwrap()["revision"],0);
         server.profile=PROFILE;let restored=android_connected_session::verify(&server,grant(),||now).ok().unwrap();
         *coordinator.state.lock().unwrap()=State::Connected(Arc::new(restored));
-        let saved=serde_json::to_value(coordinator.read_form_draft(&store,&keys,now).unwrap()).unwrap();assert_eq!(saved["draft"]["name"],"Synthetic");
+        let saved=serde_json::to_value(coordinator.read_form_draft(&store,&keys,now).unwrap().0).unwrap();assert_eq!(saved["draft"]["name"],"Synthetic");
         assert!(matches!(coordinator.read_form_draft(&store,&keys,now+Duration::from_secs(61)),Err(DraftError::Authorization)));
         *coordinator.state.lock().unwrap()=State::DisconnectPending;
         assert!(matches!(coordinator.read_form_draft(&store,&keys,now),Err(DraftError::Authorization)));
