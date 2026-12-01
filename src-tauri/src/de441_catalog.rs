@@ -819,6 +819,7 @@ mod tests {
     #[test]
     fn reviewed_release_catalog_satisfies_runtime_validation() {
         let bytes = include_bytes!("../de441-release-catalog-v1.json");
+        assert_eq!(format!("{:x}",Sha256::digest(bytes)), "ad80ef75b5f3984947a6dc04d4de184c35701600ca587aff155d7228fd03667b");
         let pin: [u8; 32] = Sha256::digest(bytes).into();
         let catalog = parse_pinned(bytes, &pin).unwrap();
         assert_eq!(catalog.packs.len(), 145);
