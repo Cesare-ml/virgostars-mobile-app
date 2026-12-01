@@ -7,9 +7,11 @@ tables, Chiron kernel, fixed-star catalogue and recorded synod archive from
 local Desktop build inputs. Android extracts these packaged files into a
 versioned app-private directory on first use; earlier imported files are not
 deleted. The app no longer exposes file pickers for these datasets. The base
-slice covers the Desktop 1000–2200 profile; the Desktop package downloader and
-multi-pack calculation are not yet integrated on mobile, so expanding the date
-range is not available. The Android build fails when the required local inputs
+slice covers the Desktop 1000–2200 profile, but that is not the usable date
+range: the current mobile request validator permits 1600–2400 and the time
+model imposes further limits. The Desktop package downloader and multi-pack
+calculation are not yet integrated on mobile, so expanding the date range is
+not available. The Android build fails when the required local inputs
 are missing or differ from the staged version. Datasets are not committed.
 
 The chart uses colour skins, Kleros and dodecatemoria have chart navigation
@@ -19,9 +21,10 @@ The chart can display fixed-star markers and open a detail card by touch. The
 current shared renderer still limits that ring to 32 markers and the mobile
 card does not yet include Desktop's interpretations; it is not full Desktop
 parity. Synthetic Chromium tests cover navigation, touch selection, colour
-and chart rendering. A first APK with data was installed on a Pixel 8 Pro and
-all packaged data were extracted; the later graphic refinements still need a
-device test. Account and synchronization remain gated separately.
+and chart rendering. APKs with data and the later graphic refinements were
+installed and started on a Pixel 8 Pro; all packaged data were extracted.
+Visual and touch acceptance on the device remain open. Account and
+synchronization remain gated separately.
 
 Status: **Prototype / incomplete**, 20 November 2026. The requested first
 version keeps the existing features, adds account sign-in and chart sync and
