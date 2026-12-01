@@ -290,7 +290,7 @@ pub async fn account_create(request:Option<AccountCreateRequest>) -> AccountCrea
                 &AndroidHttpsTransport,&request.chart,&request.payload,Instant::now)?;
             Ok::<_,&'static str>("created")
         })().unwrap_or_else(|error| match error {
-            "authorization"|"sync_conflict"|"sync_unconfirmed"|"invalid_request"|"archive_locked"|"archive_full"|"archive_corrupt"|"archive_newer"|"archive_unavailable" => error,
+            "authorization"|"sync_conflict"|"sync_unconfirmed"|"invalid_request"|"archive_locked"|"archive_full"|"archive_corrupt"|"archive_newer"|"archive_unavailable"|"create_archive_full"|"create_invalid_request"|"create_mutation_conflict"|"create_write_scope_required"|"create_rate_limited" => error,
             _ => "unavailable",
         });
         #[cfg(not(feature = "android-write-sync-experimental"))]

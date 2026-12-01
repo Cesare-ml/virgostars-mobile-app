@@ -27,12 +27,18 @@ pub(crate) struct Conflict {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct CreateIssue { chart_id:String, reason:&'static str }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Report {
     attempted: usize,
     completed: usize,
+    completed_ids: Vec<String>,
     pending: usize,
     blocked: usize,
     conflicts: Vec<Conflict>,
+    create_issue: Option<CreateIssue>,
     more_conflicts: bool,
     interrupted: bool,
 }
@@ -131,6 +137,8 @@ pub(crate) fn run_after<
     };
     let mut attempted = 0;
     let mut completed = 0;
+    let mut completed_ids = Vec::new();
+    let mut create_issue = None;
     let mut interrupted = false;
     let mut eligible: Vec<Work> = work(paths, keys, profile)?
         .into_iter()
@@ -159,7 +167,10 @@ pub(crate) fn run_after<
             ),
         };
         match result {
-            Ok(()) => completed += 1,
+            Ok(()) => {completed += 1;completed_ids.push(item.id.clone());},
+            Err(reason @ ("create_archive_full"|"create_invalid_request"|"create_mutation_conflict"|"create_write_scope_required"|"create_rate_limited")) => {
+                create_issue=Some(CreateIssue{chart_id:item.id.clone(),reason});interrupted=true;break;
+            }
             Err("update_conflict") => {}
             // A local mismatch is not necessarily a confirmed server conflict.
             // Keep the outbox and avoid spinning on it in this pass.
@@ -202,9 +213,11 @@ pub(crate) fn run_after<
     let report=Report {
         attempted,
         completed,
+        completed_ids,
         pending,
         blocked,
         conflicts,
+        create_issue,
         more_conflicts,
         interrupted,
     };
@@ -356,6 +369,7 @@ mod tests {
     struct Server {
         scope: &'static str,
         fail_create: Cell<bool>,
+        create_full: Cell<bool>,
         fail_update: Cell<bool>,
         conflict_update: Cell<bool>,
         revoked: Cell<bool>,
@@ -390,6 +404,7 @@ mod tests {
         ) -> Result<CreateResponse, ()> {
             self.calls.borrow_mut().push(body.into());
             if self.fail_create.get() { return Err(()); }
+            if self.create_full.get() { return Ok(CreateResponse{status:409,content_type:"application/json".into(),body:br#"{"error":"archive_full"}"#.to_vec()}); }
             Ok(CreateResponse{status:201,content_type:"application/json".into(),body:format!(r#"{{"contractVersion":1,"status":"created","syncId":"{REMOTE_A}","revision":"1"}}"#).into_bytes()})
         }
     }
@@ -455,6 +470,7 @@ mod tests {
         let server = Server {
             scope: TokenScope::ReadWriteAndManage.as_str(),
             fail_create: Cell::new(false),
+            create_full: Cell::new(false),
             fail_update: Cell::new(true),
             conflict_update: Cell::new(false),
             revoked: Cell::new(false),
@@ -513,6 +529,7 @@ mod tests {
         let server = Server {
             scope: TokenScope::ReadAndChartWrite.as_str(),
             fail_create: Cell::new(false),
+            create_full: Cell::new(false),
             fail_update: Cell::new(false),
             conflict_update: Cell::new(true),
             revoked: Cell::new(false),
@@ -542,6 +559,7 @@ mod tests {
         let server = Server {
             scope: TokenScope::Read.as_str(),
             fail_create: Cell::new(false),
+            create_full: Cell::new(false),
             fail_update: Cell::new(false),
             conflict_update: Cell::new(false),
             revoked: Cell::new(false),
@@ -562,6 +580,7 @@ mod tests {
         let server = Server {
             scope: TokenScope::ReadWriteAndManage.as_str(),
             fail_create: Cell::new(false),
+            create_full: Cell::new(false),
             fail_update: Cell::new(false),
             conflict_update: Cell::new(false),
             revoked: Cell::new(false),
@@ -581,7 +600,7 @@ mod tests {
     #[test]
     fn uncertain_create_does_not_starve_other_queued_mutations() {
         let f=Fixture::new();
-        let server=Server {scope:TokenScope::ReadWriteAndManage.as_str(),fail_create:Cell::new(true),
+        let server=Server {scope:TokenScope::ReadWriteAndManage.as_str(),fail_create:Cell::new(true),create_full:Cell::new(false),
             fail_update:Cell::new(false),conflict_update:Cell::new(false),revoked:Cell::new(false),calls:RefCell::new(vec![])};
         let now=Instant::now();let session=session(&server,TokenScope::ReadWriteAndManage,now);
         let first=run_after(&f.paths,&f.keys,&session,&server,None,||now).unwrap();
@@ -598,5 +617,24 @@ mod tests {
         assert_eq!((third.report.completed,third.report.pending),(1,0));
         assert!(third.next.is_none());
         assert_eq!(server.calls.borrow().last().unwrap(),&original);
+    }
+
+    #[test]
+    fn rejected_create_is_reported_without_discarding_its_original_mutation() {
+        let f=Fixture::new();
+        let server=Server {scope:TokenScope::ReadWriteAndManage.as_str(),fail_create:Cell::new(false),create_full:Cell::new(true),
+            fail_update:Cell::new(false),conflict_update:Cell::new(false),revoked:Cell::new(false),calls:RefCell::new(vec![])};
+        let now=Instant::now();let session=session(&server,TokenScope::ReadWriteAndManage,now);
+        let first=run_after(&f.paths,&f.keys,&session,&server,None,||now).unwrap();
+        let json=serde_json::to_value(&first.report).unwrap();
+        assert_eq!(json["createIssue"],serde_json::json!({"chartId":A,"reason":"create_archive_full"}));
+        assert_eq!(json["pending"],3);assert_eq!(json["completedIds"],serde_json::json!([]));
+        let original=server.calls.borrow()[0].clone();
+        server.create_full.set(false);
+        let second=run_after(&f.paths,&f.keys,&session,&server,first.next.as_deref(),||now).unwrap();
+        let json=serde_json::to_value(second.report).unwrap();
+        assert!(json["completedIds"].as_array().unwrap().iter().any(|id|id==A));
+        assert_eq!(server.calls.borrow().last().unwrap(),&original);
+        assert_eq!(work(&f.paths,&f.keys,OTHER).unwrap().len(),1);
     }
 }
