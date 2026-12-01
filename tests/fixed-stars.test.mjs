@@ -23,6 +23,13 @@ test('older native results without horizon coordinates remain usable without inv
   assert.equal(result.stars[0].trueAltitudeDeg,null);
   assert.equal(result.stars[0].azimuthSouthWestDeg,null);
 });
+test('preserves bounded Desktop interpretations and rejects malformed entries',async()=>{
+  const interpretations={Sun:'Fictional interpretation.\nSecond line.',MC:'Fictional axis.'};
+  const good=await requestFixedStars(port({...response,stars:[{...star,interpretations}]}),request);
+  assert.equal(good.kind,'ready');assert.deepEqual(good.stars[0].interpretations,interpretations);
+  for(const bad of [{Sun:'x'.repeat(8193)},{Sun:5},{'': 'text'},Object.fromEntries(Array.from({length:33},(_,i)=>['k'+i,'v']))])
+    assert.equal((await requestFixedStars(port({...response,stars:[{...star,interpretations:bad}]}),request)).kind,'unavailable');
+});
 test('invalid and browser requests never call the host',async()=>{
   const browser={isNative:()=>false,invoke:()=>{throw Error('unexpected');}};
   assert.equal((await requestFixedStars(browser,request)).kind,'not_native');

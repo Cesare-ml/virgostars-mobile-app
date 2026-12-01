@@ -25,7 +25,10 @@ type OptionalPlanetInteractions = {
   selector: 'vs-chart-wheel', standalone: true,
   template: `<section class="wheel">
     <div class="chart-viewport" tabindex="0" [attr.aria-label]="locale === 'it' ? 'Area scorrevole della carta' : 'Scrollable chart area'">
-      <canvas #surface [style.width.%]="zoomLevels[zoomIndex()] * 100" [style.visibility]="hasRendered() ? 'visible' : 'hidden'" [attr.aria-label]="locale === 'it' ? 'Carta astrologica' : 'Astrological chart'"></canvas>
+      <div class="chart-surface" [attr.data-theme]="theme" [style.width.%]="zoomLevels[zoomIndex()] * 100">
+        <img class="solar-resonator" src="assets/img/risuonatore-solare-vetro-satinato.png" alt="" aria-hidden="true" [style.visibility]="hasRendered() ? 'visible' : 'hidden'">
+        <canvas #surface [style.visibility]="hasRendered() ? 'visible' : 'hidden'" [attr.aria-label]="locale === 'it' ? 'Carta astrologica' : 'Astrological chart'"></canvas>
+      </div>
     </div>
     @if (state() === 'loading' && !hasRendered()) { <p role="status">{{ locale === 'it' ? 'Disegno della carta…' : 'Drawing chart…' }}</p> }
     @if (state() === 'error') { <p role="alert">{{ locale === 'it' ? 'Grafico non disponibile. Verifica che il sistema di case sia disponibile per entrambi i temi.' : 'Chart unavailable. Check that the house system is available for both charts.' }}</p> }
@@ -44,7 +47,7 @@ type OptionalPlanetInteractions = {
       <button type="button" [disabled]="zoomIndex() === 0" (click)="zoomIndex.set(0)">{{ locale === 'it' ? 'Adatta' : 'Fit' }}</button>
     </div>
     </section>`,
-  styles: [`.wheel { margin: 20px 0; text-align:center; } .chart-viewport { width:100%; max-width:440px; aspect-ratio:1; overflow:auto; margin:auto; } canvas { aspect-ratio:1; display:block; } .zoom-controls { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; } .zoom-controls button { min-width:44px; min-height:44px; padding:8px 12px; color:var(--text,#fff); background:var(--surface,#151d30); border:1px solid var(--border,#57617b); border-radius:9px; } button:disabled { opacity:.45; } .zoom-controls span { min-width:48px; font-size:14px; } p { font-size:12px; color:var(--accent,#e5c895); } label { display:grid; gap:8px; text-align:left; margin-bottom:16px; font-size:14px; } select { width:100%; padding:12px; color:var(--text,#fff); background:var(--surface,#151d30); border:1px solid var(--border,#57617b); border-radius:9px; }`],
+  styles: [`.wheel { margin: 20px 0; text-align:center; } .chart-viewport { width:100%; max-width:440px; aspect-ratio:1; overflow:auto; margin:auto; } .chart-surface { position:relative; aspect-ratio:1; } canvas { position:relative; width:100%; aspect-ratio:1; display:block; } .solar-resonator { position:absolute; left:50%; top:50%; width:38%; height:auto; transform:translate(-50%,-50%); opacity:.18; pointer-events:none; } .chart-surface[data-theme='light'] .solar-resonator { filter:brightness(0); opacity:.13; } .zoom-controls { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; } .zoom-controls button { min-width:44px; min-height:44px; padding:8px 12px; color:var(--text,#fff); background:var(--surface,#151d30); border:1px solid var(--border,#57617b); border-radius:9px; } button:disabled { opacity:.45; } .zoom-controls span { min-width:48px; font-size:14px; } p { font-size:12px; color:var(--accent,#e5c895); } label { display:grid; gap:8px; text-align:left; margin-bottom:16px; font-size:14px; } select { width:100%; padding:12px; color:var(--text,#fff); background:var(--surface,#151d30); border:1px solid var(--border,#57617b); border-radius:9px; }`],
 })
 export class ChartWheelComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input({required:true}) chart!: ChartSnapshotV1;

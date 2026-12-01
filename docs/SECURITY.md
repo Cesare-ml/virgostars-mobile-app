@@ -1,5 +1,12 @@
 # Security and privacy
 
+**Android update, 1 December 2026:** the build packages the Desktop base
+ephemeris and fixed-star data; file import controls are hidden. Star catalogue
+interpretations are returned through the bounded native result and shown as
+plain text for matching contacts. The earlier prototype description below is
+historical where it says that datasets are not bundled or interpretations are
+not returned. Account and synchronization remain experimental.
+
 The Angular CLI development dependency tree pins `glob` 14.0.2 and
 `minimatch` 11.0.1 with npm overrides to address their traversal and pattern
 matching advisories. These are major-version overrides outside Angular CLI's

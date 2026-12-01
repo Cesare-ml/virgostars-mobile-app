@@ -2,9 +2,11 @@
 
 **Android update, 1 December 2026:** the APK packages the Desktop-compatible
 catalogue and DE441 base data; no catalogue picker is shown. Stars can be
-enabled from the chart, filtered and selected by touch to open a small detail
-card. Synthetic Chromium tests cover the interaction; Desktop interpretations,
-the complete marker set and device verification remain outstanding. The
+enabled from the chart, filtered and selected by touch to open a detail
+card with catalogue interpretations for matching contacts. The IPC bounds
+interpretation data; text is displayed as text, not HTML. Synthetic Chromium
+tests cover the interaction; the complete marker set and device verification
+remain outstanding. The
 manual-import description below records the earlier prototype.
 
 The Tools panel accepts a user-supplied Desktop-compatible JSON catalogue with

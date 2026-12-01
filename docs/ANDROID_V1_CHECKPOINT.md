@@ -17,13 +17,17 @@ are missing or differ from the staged version. Datasets are not committed.
 The chart uses colour skins, Kleros and dodecatemoria have chart navigation
 sections, and location/election is temporarily hidden. Android back navigation
 uses the WebView history and respects the existing draft cancellation path.
-The chart can display fixed-star markers and open a detail card by touch. The
-current shared renderer still limits that ring to 32 markers and the mobile
-card does not yet include Desktop's interpretations; it is not full Desktop
+The solar resonator is displayed behind the transparent canvas so it remains
+visible on light and dark surfaces; the separate, currently hidden PNG export
+does not yet composite this host-side image.
+The chart can display fixed-star markers and open a detail card by touch,
+including Desktop catalogue interpretations for matching contacts. The current
+shared renderer still limits that ring to 32 markers; it is not full Desktop
 parity. Synthetic Chromium tests cover navigation, touch selection, colour
 and chart rendering. APKs with data and the later graphic refinements were
 installed and started on a Pixel 8 Pro; all packaged data were extracted.
-Visual and touch acceptance on the device remain open. Account and
+The maintainer confirmed the solar resonator and chart colours are visible
+on that device. Detailed visual and touch acceptance remain open. Account and
 synchronization remain gated separately.
 
 Status: **Prototype / incomplete**, 20 November 2026. The requested first
