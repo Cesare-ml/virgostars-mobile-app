@@ -9,6 +9,14 @@ repository. The importer discussion below describes the earlier prototype and
 is no longer exposed in the Android interface. Automatic download and use of
 additional DE441 date packs is not yet implemented on mobile.
 
+The Desktop release catalog and its validated, resumable download code are
+available behind the isolated `de441-pack-catalog` build feature. This is a
+foundation only: it is not registered as an app command or included in the
+normal Android build. The mobile provider still opens one kernel and the
+current civil-time contract limits usable dates, so installing packs cannot yet
+expand the range. Integration needs the Desktop multipack provider, historical
+time handling, settings UI and Android verification before activation.
+
 Status: **experimental prototype**, not numerical or release parity. The default Rust build uses the CPAL-1.0 VirgoStars-Ephemeris core at revision `6835e00e4b4ba5fc52d882a793e2dfa2b2a436aa`. The native adapter derives from VirgoStars Desktop commit `023d76d`; desktop attribution and third-party terms remain applicable. No kernel or USNO/Chiron file is committed or bundled, and distribution rights and packaging are not established.
 
 In **Options → DE441 ephemeris data**, select an independently obtained classic DE441 binary using the system file picker. Select a newer compatible binary in the same place to update it. The app copies the selected file in 64 KiB blocks into its private data directory, displays progress, allows cancellation and checks the header, declared size and several records/required planetary series before atomic replacement. It keeps the previously installed file when an update is cancelled or rejected. The engine reloads on the next calculation; already displayed/session charts must be recalculated to reflect the new data. Up to 8 GiB is accepted, and updating requires enough free space for both copies. Technical checks are not a trusted checksum or authentication; obtain data from a trusted source and check its distribution rights independently. There is no automatic download or background update.
