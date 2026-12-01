@@ -293,6 +293,11 @@ bounded reconciliation pass retries persisted creates, updates and prepared
 deletions before refreshing the remote snapshot. It uses the original encrypted
 mutation and stops after an uncertain network result; conflicts remain stored
 and each reported conflict is surfaced independently for an explicit choice.
+Within the current process a profile-bound cursor rotates the starting chart
+after each attempted operation, so a repeatedly uncertain request does not
+starve unrelated queued writes. A pass still stops on an uncertain response;
+later passes replay the original durable mutation rather than inventing a new
+one. The cursor is not persisted and a restart may start the scan over.
 The report is profile-bound and calls
 out work for which the current session lacks permission. Passes are retried on
 connection/foreground and on a timer; they do not run while the app is closed.

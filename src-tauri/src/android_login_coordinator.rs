@@ -60,6 +60,8 @@ pub(crate) struct LoginCoordinator {
     inbound_cursor: Mutex<Option<(String,String)>>,
     #[cfg(feature = "android-write-sync-experimental")]
     import_cursor: Mutex<Option<(String,String)>>,
+    #[cfg(feature = "android-write-sync-experimental")]
+    outbox_cursor: Mutex<Option<(String,String)>>,
     consent: String,
     redirect: String,
     persistent: bool,
@@ -82,6 +84,8 @@ impl LoginCoordinator {
             inbound_cursor: Mutex::new(None),
             #[cfg(feature = "android-write-sync-experimental")]
             import_cursor: Mutex::new(None),
+            #[cfg(feature = "android-write-sync-experimental")]
+            outbox_cursor: Mutex::new(None),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
             persistent: false,
@@ -95,6 +99,8 @@ impl LoginCoordinator {
             inbound_cursor: Mutex::new(None),
             #[cfg(feature = "android-write-sync-experimental")]
             import_cursor: Mutex::new(None),
+            #[cfg(feature = "android-write-sync-experimental")]
+            outbox_cursor: Mutex::new(None),
             consent: consent.to_owned(),
             redirect: redirect.to_owned(),
             persistent: true,
@@ -513,7 +519,11 @@ impl LoginCoordinator {
         ->Result<crate::chart_archive::chart_archive_reconcile::Report,&'static str> {
         let state=self.state.lock().map_err(|_|"unavailable")?;
         let State::Connected(session)=&*state else{return Err("authorization");};
-        crate::chart_archive::chart_archive_reconcile::run(paths,keys,session,transport,now)
+        let mut cursor=self.outbox_cursor.lock().map_err(|_|"unavailable")?;
+        let after=cursor.as_ref().and_then(|(profile,id)|if profile==session.profile_ref(){Some(id.as_str())}else{None});
+        let pass=crate::chart_archive::chart_archive_reconcile::run_after(paths,keys,session,transport,after,now)?;
+        *cursor=pass.next.map(|id|(session.profile_ref().to_owned(),id));
+        Ok(pass.report)
     }
 
     #[cfg(feature = "android-write-sync-experimental")]

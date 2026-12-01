@@ -37,6 +37,11 @@ pub(crate) struct Report {
     interrupted: bool,
 }
 
+pub(crate) struct Pass {
+    pub(crate) report: Report,
+    pub(crate) next: Option<String>,
+}
+
 fn work(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str) -> Result<Vec<Work>, Failure> {
     if !valid_id(profile) {
         return Err("invalid_request");
@@ -103,7 +108,7 @@ fn work(paths: &ArchivePaths, keys: &dyn KeyStore, profile: &str) -> Result<Vec<
 }
 
 #[cfg(feature = "android-write-sync-experimental")]
-pub(crate) fn run<
+pub(crate) fn run_after<
     T: super::chart_archive_sync::CreateTransport
         + super::chart_archive_delete::LifecycleTransport
         + crate::android_connected_session::SessionTransport,
@@ -112,8 +117,10 @@ pub(crate) fn run<
     keys: &dyn KeyStore,
     session: &crate::android_connected_session::VerifiedSession,
     transport: &T,
+    after: Option<&str>,
     now: impl Fn() -> std::time::Instant,
-) -> Result<Report, Failure> {
+) -> Result<Pass, Failure> {
+    if after.is_some_and(|id| !valid_id(id)) { return Err("invalid_request"); }
     if session.remaining_seconds(now()) == 0 {
         return Err("authorization");
     }
@@ -125,12 +132,21 @@ pub(crate) fn run<
     let mut attempted = 0;
     let mut completed = 0;
     let mut interrupted = false;
-    for item in work(paths, keys, profile)?
+    let mut eligible: Vec<Work> = work(paths, keys, profile)?
         .into_iter()
         .filter(|item| !item.conflict && allowed(item.kind))
-        .take(MAX_ATTEMPTS)
-    {
+        .collect();
+    // Continue after the last attempted chart, wrapping around once. One
+    // uncertain mutation still stops this pass, but cannot starve others on
+    // every subsequent pass. Exact queued payloads remain authoritative.
+    if let Some(after) = after {
+        let start=eligible.partition_point(|item| item.id.as_str()<=after);
+        if start<eligible.len() { eligible.rotate_left(start); }
+    }
+    let mut last=None;
+    for item in eligible.into_iter().take(MAX_ATTEMPTS) {
         attempted += 1;
+        last=Some(item.id.clone());
         let result = match item.kind {
             Kind::Create => super::chart_archive_sync::send_pending(
                 paths, keys, session, transport, &item.id, &now,
@@ -183,7 +199,7 @@ pub(crate) fn run<
             blocked += 1;
         }
     }
-    Ok(Report {
+    let report=Report {
         attempted,
         completed,
         pending,
@@ -191,7 +207,16 @@ pub(crate) fn run<
         conflicts,
         more_conflicts,
         interrupted,
-    })
+    };
+    Ok(Pass {next:if report.pending>0 {last} else {None},report})
+}
+
+#[cfg(all(test, feature = "android-write-sync-experimental"))]
+fn run<T: super::chart_archive_sync::CreateTransport + super::chart_archive_delete::LifecycleTransport + crate::android_connected_session::SessionTransport>(
+    paths:&ArchivePaths, keys:&dyn KeyStore, session:&crate::android_connected_session::VerifiedSession,
+    transport:&T, now:impl Fn()->std::time::Instant,
+) -> Result<Report, Failure> {
+    Ok(run_after(paths,keys,session,transport,None,now)?.report)
 }
 
 #[cfg(all(test, feature = "android-write-sync-experimental"))]
@@ -330,6 +355,7 @@ mod tests {
     }
     struct Server {
         scope: &'static str,
+        fail_create: Cell<bool>,
         fail_update: Cell<bool>,
         conflict_update: Cell<bool>,
         revoked: Cell<bool>,
@@ -363,6 +389,7 @@ mod tests {
             _: usize,
         ) -> Result<CreateResponse, ()> {
             self.calls.borrow_mut().push(body.into());
+            if self.fail_create.get() { return Err(()); }
             Ok(CreateResponse{status:201,content_type:"application/json".into(),body:format!(r#"{{"contractVersion":1,"status":"created","syncId":"{REMOTE_A}","revision":"1"}}"#).into_bytes()})
         }
     }
@@ -427,6 +454,7 @@ mod tests {
         let f = Fixture::new();
         let server = Server {
             scope: TokenScope::ReadWriteAndManage.as_str(),
+            fail_create: Cell::new(false),
             fail_update: Cell::new(true),
             conflict_update: Cell::new(false),
             revoked: Cell::new(false),
@@ -484,6 +512,7 @@ mod tests {
         }
         let server = Server {
             scope: TokenScope::ReadAndChartWrite.as_str(),
+            fail_create: Cell::new(false),
             fail_update: Cell::new(false),
             conflict_update: Cell::new(true),
             revoked: Cell::new(false),
@@ -512,6 +541,7 @@ mod tests {
         let f = Fixture::new();
         let server = Server {
             scope: TokenScope::Read.as_str(),
+            fail_create: Cell::new(false),
             fail_update: Cell::new(false),
             conflict_update: Cell::new(false),
             revoked: Cell::new(false),
@@ -531,6 +561,7 @@ mod tests {
         let f = Fixture::new();
         let server = Server {
             scope: TokenScope::ReadWriteAndManage.as_str(),
+            fail_create: Cell::new(false),
             fail_update: Cell::new(false),
             conflict_update: Cell::new(false),
             revoked: Cell::new(false),
@@ -545,5 +576,27 @@ mod tests {
         ));
         assert!(server.calls.borrow().is_empty());
         assert_eq!(work(&f.paths, &f.keys, PROFILE).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn uncertain_create_does_not_starve_other_queued_mutations() {
+        let f=Fixture::new();
+        let server=Server {scope:TokenScope::ReadWriteAndManage.as_str(),fail_create:Cell::new(true),
+            fail_update:Cell::new(false),conflict_update:Cell::new(false),revoked:Cell::new(false),calls:RefCell::new(vec![])};
+        let now=Instant::now();let session=session(&server,TokenScope::ReadWriteAndManage,now);
+        let first=run_after(&f.paths,&f.keys,&session,&server,None,||now).unwrap();
+        assert_eq!((first.report.attempted,first.report.completed,first.report.pending,first.report.interrupted),(1,0,3,true));
+        assert_eq!(first.next.as_deref(),Some(A));
+        let original=server.calls.borrow()[0].clone();
+        let second=run_after(&f.paths,&f.keys,&session,&server,first.next.as_deref(),||now).unwrap();
+        assert_eq!((second.report.attempted,second.report.completed,second.report.pending,second.report.interrupted),(3,2,1,true));
+        assert_eq!(second.next.as_deref(),Some(A));
+        assert_eq!(server.calls.borrow().last().unwrap(),&original);
+        assert_eq!(work(&f.paths,&f.keys,OTHER).unwrap().len(),1);
+        server.fail_create.set(false);
+        let third=run_after(&f.paths,&f.keys,&session,&server,second.next.as_deref(),||now).unwrap();
+        assert_eq!((third.report.completed,third.report.pending),(1,0));
+        assert!(third.next.is_none());
+        assert_eq!(server.calls.borrow().last().unwrap(),&original);
     }
 }
