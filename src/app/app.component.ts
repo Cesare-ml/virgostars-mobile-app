@@ -19,6 +19,7 @@ import { nextPlanetSelection } from './astro/planet-selection';
 import { civilTimeToUtc, instantToCivil, instantToCivilExact, planRelocation, skyStepTarget, type CivilTime, type RelocationMode, type RelocationResult, type SkyStep } from './astro/civil-time';
 import { ChartWheelComponent, type ChartMode, type OverlayChart } from './astro/chart-wheel.component';
 import { ChartSettingsComponent, aspectLabel, aspectSymbol } from './chart-settings.component';
+import { PrivacyPolicyComponent } from './privacy-policy.component';
 import {ASPECT_DEFINITIONS, defaultChartSettings, sanitizeChartSettings, type ChartSettings} from './chart-settings';
 import {buildTemaRenderData, dodecatemoriaRows, formatDegreeInSign} from './astro/tema-render-data';
 import {aspectTable} from './astro/aspect-table';
@@ -94,7 +95,7 @@ const messages = {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [ChartWheelComponent, ChartSettingsComponent],
+  imports: [ChartWheelComponent, ChartSettingsComponent, PrivacyPolicyComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })
