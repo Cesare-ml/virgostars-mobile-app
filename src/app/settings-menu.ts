@@ -1,4 +1,4 @@
-export type SettingsPage='appearance'|'language'|'houses'|'startup'|'aspects'|'points'|'licenses';
+export type SettingsPage='appearance'|'language'|'houses'|'startup'|'aspects'|'points'|'privacy'|'licenses';
 export type SettingsEntry=Readonly<{id:SettingsPage;it:string;en:string;keywords:string}>;
 export const SETTINGS_ENTRIES:readonly SettingsEntry[]=[
   {id:'appearance',it:'Aspetto',en:'Appearance',keywords:'tema chiaro scuro light dark theme'},
@@ -7,6 +7,7 @@ export const SETTINGS_ENTRIES:readonly SettingsEntry[]=[
   {id:'startup',it:'Avvio',en:'Startup',keywords:'iniziale cielo tema saved chart'},
   {id:'aspects',it:'Aspetti e orbite',en:'Aspects and orbs',keywords:'congiunzione opposizione trigono quadrato orb'},
   {id:'points',it:'Pianeti e punti',en:'Planets and points',keywords:'corpi celesti pianeti orbite planets'},
+  {id:'privacy',it:'Privacy',en:'Privacy',keywords:'informativa dati personali archivio data policy'},
   {id:'licenses',it:'Licenze',en:'Licenses',keywords:'noto font symbols credit'},
 ];
 const fold=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();

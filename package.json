@@ -1,6 +1,6 @@
 {
   "name": "virgostars-mobile-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Android-first, iOS-ready VirgoStars experimental offline-first mobile app",

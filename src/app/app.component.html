@@ -577,6 +577,8 @@
           </section>
         } @else if (page === 'aspects' || page === 'points') {
           @if (preferencesReady()) { <vs-chart-settings [section]="page" [settings]="chartSettings()" [locale]="locale()" (settingsChange)="setChartSettings($event)" /> }
+        } @else if (page === 'privacy') {
+          <section class="settings-card privacy-policy"><vs-privacy-policy /></section>
         } @else if (page === 'licenses') {
           <section class="settings-card"><p class="catalog-credit">Noto Sans Symbols / Symbols 2 · <a href="https://openfontlicense.org/" target="_blank" rel="noreferrer noopener">SIL Open Font License 1.1</a></p></section>
         }
